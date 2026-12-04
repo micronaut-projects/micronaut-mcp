@@ -35,6 +35,7 @@ import io.micronaut.mcp.annotations.ResourceTemplate;
 import reactor.core.publisher.Mono;
 
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BiFunction;
 
@@ -53,7 +54,7 @@ public final class ResourceTemplateRegistry extends AbstractMcpMethodRegistry<
 
     private static final Class<?>[] BOUND_PARAMETER_TYPES = {McpTransportContext.class, McpSchema.ReadResourceRequest.class};
     private final ArgumentBinderRegistry<UriTemplateReadResourceRequest> argumentBinderRegistry;
-    private final AtomicReference<List<UriTemplateReadResourceRequest.Template>> notifyingTemplates = new AtomicReference<>();
+    private final AtomicReference<@Nullable NotifyingTemplates> notifyingTemplates = new AtomicReference<>();
 
     ResourceTemplateRegistry(List<McpErrorExceptionMapper<? extends Throwable>> exceptionMappers,
                              BeanContext beanContext,
@@ -165,15 +166,13 @@ public final class ResourceTemplateRegistry extends AbstractMcpMethodRegistry<
      */
     @Override
     public boolean mayNotify(String uri) {
-        List<UriTemplateReadResourceRequest.Template> templates = notifyingTemplates.get();
-        if (templates == null) {
-            templates = methods.stream()
-                .filter(m -> declaresRequestContext(m.method()))
-                .map(m -> uriTemplate(m.method()))
-                .toList();
-            notifyingTemplates.set(templates);
+        Set<String> keys = notifyingKeys();
+        NotifyingTemplates compiled = notifyingTemplates.get();
+        if (compiled == null || compiled.keys() != keys) {
+            compiled = new NotifyingTemplates(keys, keys.stream().map(UriTemplateReadResourceRequest.Template::compile).toList());
+            notifyingTemplates.set(compiled);
         }
-        for (UriTemplateReadResourceRequest.Template template : templates) {
+        for (UriTemplateReadResourceRequest.Template template : compiled.templates()) {
             // Guarded as reading the resource is, so that a URI a template cannot match is not matched slowly
             if (UriTemplateReadResourceRequest.matches(template, uri)) {
                 return true;
@@ -184,6 +183,17 @@ public final class ResourceTemplateRegistry extends AbstractMcpMethodRegistry<
 
     private static UriTemplateReadResourceRequest.Template uriTemplate(ExecutableMethod<?, ?> method) {
         return UriTemplateReadResourceRequest.Template.compile(uriTemplateValue(method));
+    }
+
+    /**
+     * A request designates a resource template by the URI of a resource it matches, so the template is its key.
+     *
+     * @param method A registered method
+     * @return The URI template of the method
+     */
+    @Override
+    protected String notifyingKey(ExecutableMethod<?, ?> method) {
+        return uriTemplateValue(method);
     }
 
     private static String uriTemplateValue(ExecutableMethod<?, ?> method) {
@@ -236,5 +246,14 @@ public final class ResourceTemplateRegistry extends AbstractMcpMethodRegistry<
         }
         // Unsupported return type: return empty contents
         return new McpSchema.ReadResourceResult(List.of());
+    }
+
+    /**
+     * The compiled templates of the keys {@link #mayNotify} was last asked with.
+     *
+     * @param keys The URI templates of the methods that may notify
+     * @param templates The compiled templates
+     */
+    private record NotifyingTemplates(Set<String> keys, List<UriTemplateReadResourceRequest.Template> templates) {
     }
 }

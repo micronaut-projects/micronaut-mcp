@@ -65,6 +65,7 @@ import java.lang.annotation.Annotation;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -132,7 +133,7 @@ abstract sealed class AbstractMcpMethodRegistry<S, A, T, U> implements McpPrimit
     protected final BeanContext beanContext;
     private final List<McpErrorExceptionMapper<?>> exceptionMappers;
     private List<RegisteredObserver> observers = List.of();
-    private final AtomicReference<Set<String>> notifyingNames = new AtomicReference<>();
+    private final AtomicReference<@Nullable Set<String>> notifyingKeys = new AtomicReference<>();
     private final Map<Class<? extends Throwable>, Optional<McpErrorExceptionMapper<? extends Throwable>>> classToExceptionMapper = new ConcurrentHashMap<>();
     /**
      * The methods and unmapped exception types already logged with a stack trace.
@@ -395,16 +396,69 @@ abstract sealed class AbstractMcpMethodRegistry<S, A, T, U> implements McpPrimit
      * @return Whether the primitive declares an {@link McpRequestContext} parameter, so it may send notifications while it runs
      */
     public boolean mayNotify(String name) {
-        Set<String> names = notifyingNames.get();
-        if (names == null) {
-            names = methods.stream()
+        return notifyingKeys().contains(name);
+    }
+
+    /**
+     * @return The keys of the primitives that declare an {@link McpRequestContext} parameter, see {@link #notifyingKey}
+     */
+    protected final Set<String> notifyingKeys() {
+        Set<String> keys = notifyingKeys.get();
+        if (keys == null) {
+            keys = methods.stream()
                 .filter(m -> declaresRequestContext(m.method()))
-                .map(m -> primitiveName(m.method()))
+                .map(m -> notifyingKey(m.method()))
                 .filter(Objects::nonNull)
                 .collect(Collectors.toUnmodifiableSet());
-            notifyingNames.set(names);
+            notifyingKeys.set(keys);
         }
-        return names.contains(name);
+        return keys;
+    }
+
+    /**
+     * @param method A registered method
+     * @return The key {@link #mayNotify} knows the primitive of the method by, or {@code null} if it is not known by one:
+     * by default its {@linkplain #primitiveName(ExecutableMethod) name}
+     */
+    protected @Nullable String notifyingKey(ExecutableMethod<?, ?> method) {
+        return primitiveName(method);
+    }
+
+    /**
+     * Keeps what {@link #mayNotify} answers in step with a change of the methods in development mode: the primitives of
+     * the methods that went are forgotten, and those of the methods that came are known by whether they declare an
+     * {@link McpRequestContext} parameter. A method that came replaces the one with the same key.
+     *
+     * @param removed The methods of this registry that went
+     * @param added The methods of this registry that came
+     */
+    final void applyNotifyingChange(List<? extends ExecutableMethod<?, ?>> removed, List<? extends ExecutableMethod<?, ?>> added) {
+        Set<String> keys = new HashSet<>(notifyingKeys());
+        for (ExecutableMethod<?, ?> method : removed) {
+            String key = notifyingKey(method);
+            if (key != null) {
+                keys.remove(key);
+            }
+        }
+        for (ExecutableMethod<?, ?> method : added) {
+            String key = notifyingKey(method);
+            if (key != null) {
+                keys.remove(key);
+                if (declaresRequestContext(method)) {
+                    keys.add(key);
+                }
+            }
+        }
+        notifyingKeys.set(Set.copyOf(keys));
+    }
+
+    /**
+     * Forgets the registered methods, once the server is built from them, so that the registry keeps none of a
+     * generation a development reload retires. What {@link #mayNotify} answers is kept.
+     */
+    final void forgetMethods() {
+        notifyingKeys();
+        methods.clear();
     }
 
     /**

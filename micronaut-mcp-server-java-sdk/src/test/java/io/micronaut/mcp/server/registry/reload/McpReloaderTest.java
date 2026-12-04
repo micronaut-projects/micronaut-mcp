@@ -6,12 +6,14 @@ import io.micronaut.context.annotation.Replaces;
 import io.micronaut.context.annotation.Requires;
 import io.micronaut.context.env.PropertySource;
 import io.micronaut.http.HttpRequest;
+import io.micronaut.http.HttpResponse;
 import io.micronaut.http.MediaType;
 import io.micronaut.http.client.HttpClient;
 import io.micronaut.inject.BeanDefinition;
 import io.micronaut.mcp.annotations.Prompt;
 import io.micronaut.mcp.annotations.Resource;
 import io.micronaut.mcp.annotations.Tool;
+import io.micronaut.mcp.server.context.McpRequestContext;
 import io.micronaut.mcp.server.registry.PromptRegistry;
 import io.micronaut.mcp.server.registry.ResourceRegistry;
 import io.micronaut.mcp.server.registry.ToolRegistry;
@@ -125,6 +127,38 @@ class McpReloaderTest {
     }
 
     @Test
+    void aReplacedToolAnswersWithItsNewImplementation() throws ReflectiveOperationException {
+        context = start(true, "HTTP");
+        EmbeddedServer embeddedServer = context.getBean(EmbeddedServer.class).start();
+        BeanDefinition<ReloadTools> definition = context.getBeanDefinition(ReloadTools.class);
+
+        try (HttpClient client = context.createBean(HttpClient.class, embeddedServer.getURL())) {
+            assertTrue(callTool(client, "hello", false).body().contains("\"text\":\"hello\""));
+
+            // the same tool name, by another implementation, as a reload applied in place redefines a method
+            enable("reload.replacement");
+            definitions().notifyDefinitionChange(List.of(definition), List.of(replacementDefinition()));
+
+            String result = callTool(client, "hello", false).body();
+            assertTrue(result.contains("\"text\":\"hello again\""), result);
+        }
+    }
+
+    @Test
+    void anUnchangedAndAnAddedToolStreamTheirNotificationsAfterAChange() throws ReflectiveOperationException {
+        context = start(true, "HTTP");
+        EmbeddedServer embeddedServer = context.getBean(EmbeddedServer.class).start();
+
+        try (HttpClient client = context.createBean(HttpClient.class, embeddedServer.getURL())) {
+            enable("reload.extra");
+            definitions().notifyDefinitionChange(List.of(), List.of(extraDefinition()));
+
+            assertStreamed(callTool(client, "count", true), "counted");
+            assertStreamed(callTool(client, "extra-count", true), "extra counted");
+        }
+    }
+
+        @Test
     void aChangeOfTheServerConfigurationAsksForARestart() {
         context = start(true, "STDIO");
         ConfigurationRefresher refresher = context.getBean(ConfigurationRefresher.class);
@@ -177,6 +211,27 @@ class McpReloaderTest {
         return (List<?>) methods.get(registry);
     }
 
+    private void enable(String property) {
+        context.getEnvironment().addPropertySource(PropertySource.of(property, Map.of(property, true)));
+    }
+
+    private static HttpResponse<String> callTool(HttpClient client, String name, boolean progress) {
+        String meta = progress ? ", \"_meta\": {\"progressToken\": \"p\"}" : "";
+        String body = "{\"jsonrpc\": \"2.0\", \"id\": 2, \"method\": \"tools/call\", \"params\": {\"name\": \"" + name
+            + "\", \"arguments\": {}" + meta + "}}";
+        HttpRequest<?> request = HttpRequest.POST("/mcp", body)
+            .contentType(MediaType.APPLICATION_JSON_TYPE)
+            .accept(MediaType.APPLICATION_JSON_TYPE, MediaType.TEXT_EVENT_STREAM_TYPE);
+        return client.toBlocking().exchange(request, String.class);
+    }
+
+    private static void assertStreamed(HttpResponse<String> response, String text) {
+        String body = response.body();
+        assertTrue(response.getContentType().map(MediaType.TEXT_EVENT_STREAM_TYPE::matches).orElse(false), body);
+        assertTrue(body.contains("notifications/progress"), body);
+        assertTrue(body.contains("\"text\":\"" + text + "\""), body);
+    }
+
     private DefaultBeanContext definitions() {
         return (DefaultBeanContext) context;
     }
@@ -194,12 +249,22 @@ class McpReloaderTest {
     /**
      * @return The definition of a bean the context did not load at startup
      */
-    @SuppressWarnings("unchecked")
-    private static BeanDefinition<ExtraTools> extraDefinition() throws ReflectiveOperationException {
-        Class<?> type = Class.forName(McpReloaderTest.class.getPackageName() + ".$McpReloaderTest$ExtraTools$Definition");
+    private static BeanDefinition<?> extraDefinition() throws ReflectiveOperationException {
+        return definition("ExtraTools");
+    }
+
+    /**
+     * @return The definition of a bean the context did not load at startup, with a tool named as one of {@link ReloadTools}
+     */
+    private static BeanDefinition<?> replacementDefinition() throws ReflectiveOperationException {
+        return definition("ReplacementTools");
+    }
+
+    private static BeanDefinition<?> definition(String bean) throws ReflectiveOperationException {
+        Class<?> type = Class.forName(McpReloaderTest.class.getPackageName() + ".$McpReloaderTest$" + bean + "$Definition");
         Constructor<?> constructor = type.getDeclaredConstructor();
         constructor.setAccessible(true);
-        return (BeanDefinition<ExtraTools>) constructor.newInstance();
+        return (BeanDefinition<?>) constructor.newInstance();
     }
 
     private static Class<?> reloader() {
@@ -216,6 +281,12 @@ class McpReloaderTest {
         @Tool(name = "hello", description = "Says hello")
         String hello() {
             return "hello";
+        }
+
+        @Tool(name = "count", description = "Counts, telling its progress")
+        String count(McpRequestContext context) {
+            context.progress(1, 1, "counting");
+            return "counted";
         }
 
         // the server has the prompts and resources capabilities only if it starts with some
@@ -242,6 +313,12 @@ class McpReloaderTest {
             return "extra";
         }
 
+        @Tool(name = "extra-count", description = "An extra tool that tells its progress")
+        String extraCount(McpRequestContext context) {
+            context.progress(1, 1, "counting");
+            return "extra counted";
+        }
+
         @Prompt(name = "extra-prompt", description = "An extra prompt")
         String extraPrompt() {
             return "extra";
@@ -250,6 +327,19 @@ class McpReloaderTest {
         @Resource(uri = "reload://extra", name = "extra", description = "An extra resource")
         String extraResource() {
             return "extra";
+        }
+    }
+
+    /**
+     * Never loaded at startup: another implementation of a tool of {@link ReloadTools}, as a reload would bring.
+     */
+    @Singleton
+    @Requires(property = "spec.name", value = SPEC)
+    @Requires(property = "reload.replacement", value = "true")
+    static class ReplacementTools {
+        @Tool(name = "hello", description = "Says hello again")
+        String hello() {
+            return "hello again";
         }
     }
 

@@ -39,9 +39,11 @@ import io.modelcontextprotocol.server.McpAsyncServer;
 import io.modelcontextprotocol.server.McpStatelessAsyncServer;
 import io.modelcontextprotocol.server.McpStatelessSyncServer;
 import io.modelcontextprotocol.server.McpSyncServer;
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.lang.annotation.Annotation;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.LinkedHashSet;
@@ -75,7 +77,9 @@ import java.util.function.Function;
  * <p>The specifications are built by registries created for the change and dropped after it, from the methods the
  * change carries, as the registries of the context built them at startup. It holds the context only: what was
  * registered is read from the change, so nothing of a generation is kept here. The registries of the context, which
- * the server was built from, are emptied at each change, so that they keep no method of a retired generation.</p>
+ * the server was built from, are emptied at each change, so that they keep no method of a retired generation. What they
+ * tell the HTTP transport, which primitives may send notifications while they run, follows the change. The registries
+ * of a change are emptied once the specifications are built, so that a handler keeps only its own method.</p>
  *
  * @author graemerocher
  * @since 2.2.0
@@ -137,8 +141,67 @@ final class DevelopmentMcpReloader {
             } else if (server instanceof McpStatelessAsyncServer statelessAsync) {
                 apply(statelessAsync, removed, added);
             }
+            // the handlers of the specifications reach their registry: it keeps only what each handler holds itself,
+            // so that a method a later change removes is not reachable through a handler added with it
+            removed.forget();
+            added.forget();
         }
+        updateNotifying(change);
         forgetMethods();
+    }
+
+    /**
+     * Keeps the registries of the context, which tell the HTTP transport which primitives may send notifications, in
+     * step with the methods the change removed and added.
+     *
+     * @param change The change
+     */
+    private void updateNotifying(ExecutableMethodChange<McpPrimitive> change) {
+        updateNotifying(ToolRegistry.class, Tool.class, change);
+        updateNotifying(PromptRegistry.class, Prompt.class, change);
+        updateNotifying(ResourceRegistry.class, Resource.class, change);
+        updateNotifying(ResourceTemplateRegistry.class, ResourceTemplate.class, change);
+    }
+
+    private <R extends AbstractMcpMethodRegistry<?, ?, ?, ?>> void updateNotifying(Class<R> type,
+                                                                                    Class<? extends Annotation> kind,
+                                                                                    ExecutableMethodChange<McpPrimitive> change) {
+        List<ExecutableMethod<?, ?>> removed = methodsOf(kind, change.removed());
+        List<ExecutableMethod<?, ?>> added = methodsOf(kind, change.added());
+        if (removed.isEmpty() && added.isEmpty()) {
+            return;
+        }
+        for (BeanRegistration<R> registration : beanContext.getActiveBeanRegistrations(type)) {
+            registration.bean().applyNotifyingChange(removed, added);
+        }
+    }
+
+    /**
+     * @param kind The annotation of a kind of primitive
+     * @param entries The methods of one side of a change
+     * @return The methods of that kind, as {@link #registries} sorts them
+     */
+    private static List<ExecutableMethod<?, ?>> methodsOf(Class<? extends Annotation> kind, List<? extends BeanExecutableMethod<?>> entries) {
+        List<ExecutableMethod<?, ?>> methods = new ArrayList<>();
+        for (BeanExecutableMethod<?> entry : entries) {
+            if (processed(entry) && kind(entry.method()) == kind) {
+                methods.add(entry.method());
+            }
+        }
+        return methods;
+    }
+
+    private static @Nullable Class<? extends Annotation> kind(ExecutableMethod<?, ?> method) {
+        if (method.hasStereotype(Prompt.class)) {
+            return Prompt.class;
+        } else if (method.hasStereotype(Tool.class)) {
+            return Tool.class;
+        } else if (method.hasStereotype(Resource.class)) {
+            return Resource.class;
+        } else if (method.hasStereotype(ResourceTemplate.class)) {
+            return ResourceTemplate.class;
+        }
+        return null;
     }
 
     /**
@@ -157,7 +220,7 @@ final class DevelopmentMcpReloader {
 
     private <R extends AbstractMcpMethodRegistry<?, ?, ?, ?>> void forgetMethods(Class<R> type) {
         for (BeanRegistration<R> registration : beanContext.getActiveBeanRegistrations(type)) {
-            registration.bean().methods.clear();
+            registration.bean().forgetMethods();
         }
     }
 
@@ -279,13 +342,14 @@ final class DevelopmentMcpReloader {
                 continue;
             }
             ExecutableMethod<?, ?> method = entry.method();
-            if (method.hasStereotype(Prompt.class)) {
+            Class<? extends Annotation> kind = kind(method);
+            if (kind == Prompt.class) {
                 registries.prompts().addMethod(entry.definition(), method);
-            } else if (method.hasStereotype(Tool.class)) {
+            } else if (kind == Tool.class) {
                 registries.tools().addMethod(entry.definition(), method);
-            } else if (method.hasStereotype(Resource.class)) {
+            } else if (kind == Resource.class) {
                 registries.resources().addMethod(entry.definition(), method);
-            } else if (method.hasStereotype(ResourceTemplate.class)) {
+            } else if (kind == ResourceTemplate.class) {
                 registries.templates().addMethod(entry.definition(), method);
             }
         }
@@ -322,5 +386,15 @@ final class DevelopmentMcpReloader {
                               PromptRegistry prompts,
                               ResourceRegistry resources,
                               ResourceTemplateRegistry templates) {
+
+        /**
+         * Forgets the methods, once the specifications are built from them.
+         */
+        void forget() {
+            tools.methods.clear();
+            prompts.methods.clear();
+            resources.methods.clear();
+            templates.methods.clear();
+        }
     }
 }
