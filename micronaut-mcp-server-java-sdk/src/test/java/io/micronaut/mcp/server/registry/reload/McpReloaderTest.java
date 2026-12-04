@@ -158,7 +158,7 @@ class McpReloaderTest {
         }
     }
 
-        @Test
+    @Test
     void anAddedToolDoesNotStreamOnAServerThatDoesNotAdvertiseLogging() throws ReflectiveOperationException {
         context = start(true, "HTTP");
         EmbeddedServer embeddedServer = context.getBean(EmbeddedServer.class).start();

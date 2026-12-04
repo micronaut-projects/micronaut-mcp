@@ -77,8 +77,9 @@ final class McpBlockingController extends McpController {
     @Post
     Mono<HttpResponse<?>> handlePost(HttpRequest<?> request, @Body @Nullable McpRequestBody requestBody) {
         JsonNode body = requestBody != null ? requestBody.value() : null;
-        boolean streaming = streamingPolicy.mayStream(request, body);
         Mono<HttpResponse<?>> result = Mono.deferContextual(context -> {
+            // on the blocking executor: matching a URI against the resource templates may take a while
+            boolean streaming = streamingPolicy.mayStream(request, body);
             var requestContext = PropagatedContext.getOrEmpty().plus(new BlockingMcpRequestContext(Thread.currentThread(), context));
             return Mono.from(ReactivePropagation.propagate(requestContext, handle(request, body, streaming)));
         });

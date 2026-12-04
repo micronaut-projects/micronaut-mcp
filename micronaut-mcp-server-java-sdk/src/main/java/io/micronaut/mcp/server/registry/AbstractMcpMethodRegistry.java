@@ -134,6 +134,11 @@ abstract sealed class AbstractMcpMethodRegistry<S, A, T, U> implements McpPrimit
     private final List<McpErrorExceptionMapper<?>> exceptionMappers;
     private List<RegisteredObserver> observers = List.of();
     private final AtomicReference<@Nullable Set<String>> notifyingKeys = new AtomicReference<>();
+    /**
+     * Guards the methods while what {@link #mayNotify} answers is first read from them, and while the context or a
+     * development reload changes them.
+     */
+    private final Object methodsLock = new Object();
     private final Map<Class<? extends Throwable>, Optional<McpErrorExceptionMapper<? extends Throwable>>> classToExceptionMapper = new ConcurrentHashMap<>();
     /**
      * The methods and unmapped exception types already logged with a stack trace.
@@ -374,7 +379,10 @@ abstract sealed class AbstractMcpMethodRegistry<S, A, T, U> implements McpPrimit
      */
     @SuppressWarnings({"unchecked", "rawtypes"})
     public final void addMethod(BeanDefinition<?> beanDefinition, ExecutableMethod<?, ?> method) {
-        methods.add(new Method(beanContext, beanDefinition, method, boundParameterTypes(), collectsValues(method)));
+        Method<Object> added = new Method(beanContext, beanDefinition, method, boundParameterTypes(), collectsValues(method));
+        synchronized (methodsLock) {
+            methods.add(added);
+        }
     }
 
     /**
@@ -404,16 +412,26 @@ abstract sealed class AbstractMcpMethodRegistry<S, A, T, U> implements McpPrimit
      */
     protected final Set<String> notifyingKeys() {
         Set<String> keys = notifyingKeys.get();
+        if (keys != null) {
+            return keys;
+        }
+        // only the first lookup takes the lock: it reads the methods, which the context and a reload may change
+        synchronized (methodsLock) {
+            return initializedNotifyingKeys();
+        }
+    }
+
+    private Set<String> initializedNotifyingKeys() {
+        Set<String> keys = notifyingKeys.get();
         if (keys == null) {
-            Set<String> computed = methods.stream()
+            keys = methods.stream()
                 .filter(m -> declaresRequestContext(m.method()))
                 .map(m -> notifyingKey(m.method()))
                 .filter(Objects::nonNull)
                 .collect(Collectors.toUnmodifiableSet());
-            // a development reload may have set them meanwhile: what it set wins
-            keys = notifyingKeys.compareAndSet(null, computed) ? computed : notifyingKeys.get();
+            notifyingKeys.set(keys);
         }
-        return keys != null ? keys : Set.of();
+        return keys;
     }
 
     /**
@@ -439,33 +457,26 @@ abstract sealed class AbstractMcpMethodRegistry<S, A, T, U> implements McpPrimit
                                            List<? extends ExecutableMethod<?, ?>> added,
                                            boolean notify) {
         Set<String> withheld = new HashSet<>();
-        for (ExecutableMethod<?, ?> method : added) {
-            String key = notifyingKey(method);
-            if (key != null && !notify && declaresRequestContext(method)) {
-                withheld.add(key);
-            }
-        }
-        notifyingKeys();
-        notifyingKeys.updateAndGet(current -> {
-            Set<String> keys = current != null ? new HashSet<>(current) : new HashSet<>();
-            for (ExecutableMethod<?, ?> method : removed) {
-                String key = notifyingKey(method);
-                if (key != null) {
-                    keys.remove(key);
-                }
-            }
+        synchronized (methodsLock) {
+            Set<String> keys = new HashSet<>(initializedNotifyingKeys());
+            removed.forEach(method -> removeKey(keys, method));
             for (ExecutableMethod<?, ?> method : added) {
-                String key = notifyingKey(method);
-                if (key != null) {
-                    keys.remove(key);
-                    if (notify && declaresRequestContext(method)) {
-                        keys.add(key);
-                    }
+                String key = removeKey(keys, method);
+                if (key != null && declaresRequestContext(method)) {
+                    (notify ? keys : withheld).add(key);
                 }
             }
-            return Set.copyOf(keys);
-        });
+            notifyingKeys.set(Set.copyOf(keys));
+        }
         return withheld;
+    }
+
+    private @Nullable String removeKey(Set<String> keys, ExecutableMethod<?, ?> method) {
+        String key = notifyingKey(method);
+        if (key != null) {
+            keys.remove(key);
+        }
+        return key;
     }
 
     /**
@@ -473,8 +484,10 @@ abstract sealed class AbstractMcpMethodRegistry<S, A, T, U> implements McpPrimit
      * generation a development reload retires. What {@link #mayNotify} answers is kept.
      */
     final void forgetMethods() {
-        notifyingKeys();
-        methods.clear();
+        synchronized (methodsLock) {
+            initializedNotifyingKeys();
+            methods.clear();
+        }
     }
 
     /**

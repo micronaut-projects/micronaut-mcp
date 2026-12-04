@@ -92,6 +92,10 @@ import java.util.function.Function;
 final class DevelopmentMcpReloader {
 
     private static final Logger LOG = LoggerFactory.getLogger(DevelopmentMcpReloader.class);
+    private static final String TOOL = "tool";
+    private static final String PROMPT = "prompt";
+    private static final String RESOURCE = "resource";
+    private static final String RESOURCE_TEMPLATE = "resource template";
 
     private final BeanContext beanContext;
 
@@ -251,47 +255,47 @@ final class DevelopmentMcpReloader {
     }
 
     private static void apply(McpSyncServer server, Registries removed, Registries added) {
-        apply("tool", removed.tools().getSyncSpecs(), added.tools().getSyncSpecs(),
+        apply(TOOL, removed.tools().getSyncSpecs(), added.tools().getSyncSpecs(),
             spec -> spec.tool().name(), server::removeTool, server::addTool);
-        apply("prompt", removed.prompts().getSyncSpecs(), added.prompts().getSyncSpecs(),
+        apply(PROMPT, removed.prompts().getSyncSpecs(), added.prompts().getSyncSpecs(),
             spec -> spec.prompt().name(), server::removePrompt, server::addPrompt);
-        apply("resource", removed.resources().getSyncSpecs(), added.resources().getSyncSpecs(),
+        apply(RESOURCE, removed.resources().getSyncSpecs(), added.resources().getSyncSpecs(),
             spec -> spec.resource().uri(), server::removeResource, server::addResource);
-        apply("resource template", removed.templates().getSyncSpecs(), added.templates().getSyncSpecs(),
+        apply(RESOURCE_TEMPLATE, removed.templates().getSyncSpecs(), added.templates().getSyncSpecs(),
             spec -> spec.resourceTemplate().uriTemplate(), server::removeResourceTemplate, server::addResourceTemplate);
     }
 
     private static void apply(McpAsyncServer server, Registries removed, Registries added) {
-        apply("tool", removed.tools().getAsyncSpecs(), added.tools().getAsyncSpecs(),
+        apply(TOOL, removed.tools().getAsyncSpecs(), added.tools().getAsyncSpecs(),
             spec -> spec.tool().name(), name -> server.removeTool(name).block(), spec -> server.addTool(spec).block());
-        apply("prompt", removed.prompts().getAsyncSpecs(), added.prompts().getAsyncSpecs(),
+        apply(PROMPT, removed.prompts().getAsyncSpecs(), added.prompts().getAsyncSpecs(),
             spec -> spec.prompt().name(), name -> server.removePrompt(name).block(), spec -> server.addPrompt(spec).block());
-        apply("resource", removed.resources().getAsyncSpecs(), added.resources().getAsyncSpecs(),
+        apply(RESOURCE, removed.resources().getAsyncSpecs(), added.resources().getAsyncSpecs(),
             spec -> spec.resource().uri(), uri -> server.removeResource(uri).block(), spec -> server.addResource(spec).block());
-        apply("resource template", removed.templates().getAsyncSpecs(), added.templates().getAsyncSpecs(),
+        apply(RESOURCE_TEMPLATE, removed.templates().getAsyncSpecs(), added.templates().getAsyncSpecs(),
             spec -> spec.resourceTemplate().uriTemplate(), uri -> server.removeResourceTemplate(uri).block(),
             spec -> server.addResourceTemplate(spec).block());
     }
 
     private static void apply(McpStatelessSyncServer server, Registries removed, Registries added) {
-        apply("tool", removed.tools().getStatelessSyncSpecs(), added.tools().getStatelessSyncSpecs(),
+        apply(TOOL, removed.tools().getStatelessSyncSpecs(), added.tools().getStatelessSyncSpecs(),
             spec -> spec.tool().name(), server::removeTool, server::addTool);
-        apply("prompt", removed.prompts().getStatelessSyncSpecs(), added.prompts().getStatelessSyncSpecs(),
+        apply(PROMPT, removed.prompts().getStatelessSyncSpecs(), added.prompts().getStatelessSyncSpecs(),
             spec -> spec.prompt().name(), server::removePrompt, server::addPrompt);
-        apply("resource", removed.resources().getStatelessSyncSpecs(), added.resources().getStatelessSyncSpecs(),
+        apply(RESOURCE, removed.resources().getStatelessSyncSpecs(), added.resources().getStatelessSyncSpecs(),
             spec -> spec.resource().uri(), server::removeResource, server::addResource);
-        apply("resource template", removed.templates().getStatelessSyncSpecs(), added.templates().getStatelessSyncSpecs(),
+        apply(RESOURCE_TEMPLATE, removed.templates().getStatelessSyncSpecs(), added.templates().getStatelessSyncSpecs(),
             spec -> spec.resourceTemplate().uriTemplate(), server::removeResourceTemplate, server::addResourceTemplate);
     }
 
     private static void apply(McpStatelessAsyncServer server, Registries removed, Registries added) {
-        apply("tool", removed.tools().getStatelessAsyncSpecs(), added.tools().getStatelessAsyncSpecs(),
+        apply(TOOL, removed.tools().getStatelessAsyncSpecs(), added.tools().getStatelessAsyncSpecs(),
             spec -> spec.tool().name(), name -> server.removeTool(name).block(), spec -> server.addTool(spec).block());
-        apply("prompt", removed.prompts().getStatelessAsyncSpecs(), added.prompts().getStatelessAsyncSpecs(),
+        apply(PROMPT, removed.prompts().getStatelessAsyncSpecs(), added.prompts().getStatelessAsyncSpecs(),
             spec -> spec.prompt().name(), name -> server.removePrompt(name).block(), spec -> server.addPrompt(spec).block());
-        apply("resource", removed.resources().getStatelessAsyncSpecs(), added.resources().getStatelessAsyncSpecs(),
+        apply(RESOURCE, removed.resources().getStatelessAsyncSpecs(), added.resources().getStatelessAsyncSpecs(),
             spec -> spec.resource().uri(), uri -> server.removeResource(uri).block(), spec -> server.addResource(spec).block());
-        apply("resource template", removed.templates().getStatelessAsyncSpecs(), added.templates().getStatelessAsyncSpecs(),
+        apply(RESOURCE_TEMPLATE, removed.templates().getStatelessAsyncSpecs(), added.templates().getStatelessAsyncSpecs(),
             spec -> spec.resourceTemplate().uriTemplate(), uri -> server.removeResourceTemplate(uri).block(),
             spec -> server.addResourceTemplate(spec).block());
     }

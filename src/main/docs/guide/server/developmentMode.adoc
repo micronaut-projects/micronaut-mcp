@@ -4,7 +4,7 @@ A restart applies these changes instead:
 
 * A change of the configuration under `micronaut.mcp.server`, such as the transport, the server information or the capabilities, which are fixed when the server is built.
 * A change of a completion (`@PromptCompletion` or `@ResourceCompletion`): the server cannot add or remove completions.
-* The first primitive with an `McpRequestContext` parameter, when the server started without one. Such a server does not advertise logging, so the primitive answers without notifications until a restart.
+* The first primitive with an `McpRequestContext` parameter, when the server started without one. Such a server does not advertise logging, so over HTTP the primitive answers without notifications until a restart. Over STDIO, it sends them as soon as it is added.
 * The first primitive of a kind the server started without, when the server does not advertise that capability. Set the `list-changed` property of that kind to `true`, as <<dynamicPrimitives, Adding and Removing Primitives at Runtime>> describes, so that the server advertises it.
 
 Clients discover the changes as they do those of <<dynamicPrimitives, primitives added at runtime>>. Over STDIO, when `micronaut.mcp.server.tools.list-changed` (or the `prompts` or `resources` equivalent) is `true`, the server notifies the client that the list changed. Over HTTP, the server cannot send a notification outside the response to a request, so clients see a change the next time they call `tools/list`, `prompts/list` or `resources/list`.
