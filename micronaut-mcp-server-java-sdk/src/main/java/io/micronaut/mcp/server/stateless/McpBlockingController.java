@@ -30,7 +30,6 @@ import io.micronaut.json.JsonMapper;
 import io.micronaut.mcp.conf.server.McpServerConfiguration;
 import io.micronaut.mcp.server.context.BlockingMcpRequestContext;
 import io.micronaut.scheduling.TaskExecutors;
-import io.micronaut.scheduling.annotation.ExecuteOn;
 import io.modelcontextprotocol.json.McpJsonMapper;
 import io.modelcontextprotocol.server.McpStatelessServerHandler;
 import io.modelcontextprotocol.server.McpTransportContextExtractor;
@@ -47,10 +46,14 @@ import java.util.concurrent.ExecutorService;
  * The MCP endpoint of a synchronous server. Requests are handled on the blocking executor, which runs on virtual threads
  * where they are available, and the server invokes the primitives on that same thread, so the request context propagates
  * to them and they may block.
+ *
+ * <p>The route itself declares no executor: it hands the request to the blocking executor. The event stream of a
+ * response is fed by the primitive while it runs on that executor, and a route on an executor has the server subscribe
+ * to, and deliver, the publisher body of its response on the same executor, where each event would wait for a free
+ * thread that the running primitives hold.</p>
  */
 @Controller(McpController.PATH)
 @Requires(property = McpServerConfiguration.PROPERTY_REACTIVE, value = StringUtils.FALSE, defaultValue = StringUtils.FALSE)
-@ExecuteOn(TaskExecutors.BLOCKING)
 @Internal
 final class McpBlockingController extends McpController {
     private final McpStreamingPolicy streamingPolicy;
@@ -74,12 +77,13 @@ final class McpBlockingController extends McpController {
     @Post
     Mono<HttpResponse<?>> handlePost(HttpRequest<?> request, @Body @Nullable McpRequestBody requestBody) {
         JsonNode body = requestBody != null ? requestBody.value() : null;
-        boolean streaming = streamingPolicy.mayStream(request, body);
         Mono<HttpResponse<?>> result = Mono.deferContextual(context -> {
+            // on the blocking executor: matching a URI against the resource templates may take a while
+            boolean streaming = streamingPolicy.mayStream(request, body);
             var requestContext = PropagatedContext.getOrEmpty().plus(new BlockingMcpRequestContext(Thread.currentThread(), context));
             return Mono.from(ReactivePropagation.propagate(requestContext, handle(request, body, streaming)));
         });
-        // Let the route return so the first notification can be written while the worker continues.
-        return streaming ? result.subscribeOn(blockingScheduler) : result;
+        // The route returns at once, so the first notification can be written while the worker continues
+        return result.subscribeOn(blockingScheduler);
     }
 }
