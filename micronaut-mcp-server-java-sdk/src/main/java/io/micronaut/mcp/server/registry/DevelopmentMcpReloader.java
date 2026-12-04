@@ -39,6 +39,7 @@ import io.modelcontextprotocol.server.McpAsyncServer;
 import io.modelcontextprotocol.server.McpStatelessAsyncServer;
 import io.modelcontextprotocol.server.McpStatelessSyncServer;
 import io.modelcontextprotocol.server.McpSyncServer;
+import io.modelcontextprotocol.spec.McpSchema;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -146,7 +147,7 @@ final class DevelopmentMcpReloader {
             removed.forget();
             added.forget();
         }
-        updateNotifying(change);
+        updateNotifying(change, servers);
         forgetMethods();
     }
 
@@ -155,25 +156,50 @@ final class DevelopmentMcpReloader {
      * step with the methods the change removed and added.
      *
      * @param change The change
+     * @param servers The running servers
      */
-    private void updateNotifying(ExecutableMethodChange<McpPrimitive> change) {
-        updateNotifying(ToolRegistry.class, Tool.class, change);
-        updateNotifying(PromptRegistry.class, Prompt.class, change);
-        updateNotifying(ResourceRegistry.class, Resource.class, change);
-        updateNotifying(ResourceTemplateRegistry.class, ResourceTemplate.class, change);
+    private void updateNotifying(ExecutableMethodChange<McpPrimitive> change, List<Object> servers) {
+        // a server that started without a primitive that may notify does not advertise logging, which the log
+        // messages of a primitive need: its clients learn of it when they connect, so a restart enables them
+        boolean notify = servers.stream().allMatch(DevelopmentMcpReloader::advertisesLogging);
+        Set<String> withheld = new LinkedHashSet<>();
+        withheld.addAll(updateNotifying(ToolRegistry.class, Tool.class, change, notify));
+        withheld.addAll(updateNotifying(PromptRegistry.class, Prompt.class, change, notify));
+        withheld.addAll(updateNotifying(ResourceRegistry.class, Resource.class, change, notify));
+        withheld.addAll(updateNotifying(ResourceTemplateRegistry.class, ResourceTemplate.class, change, notify));
+        if (!withheld.isEmpty()) {
+            LOG.info("The MCP server does not advertise logging, so {} answer without notifications: a restart enables them", withheld);
+        }
     }
 
-    private <R extends AbstractMcpMethodRegistry<?, ?, ?, ?>> void updateNotifying(Class<R> type,
-                                                                                    Class<? extends Annotation> kind,
-                                                                                    ExecutableMethodChange<McpPrimitive> change) {
+    private <R extends AbstractMcpMethodRegistry<?, ?, ?, ?>> Set<String> updateNotifying(Class<R> type,
+                                                                                           Class<? extends Annotation> kind,
+                                                                                           ExecutableMethodChange<McpPrimitive> change,
+                                                                                           boolean notify) {
         List<ExecutableMethod<?, ?>> removed = methodsOf(kind, change.removed());
         List<ExecutableMethod<?, ?>> added = methodsOf(kind, change.added());
+        Set<String> withheld = new LinkedHashSet<>();
         if (removed.isEmpty() && added.isEmpty()) {
-            return;
+            return withheld;
         }
         for (BeanRegistration<R> registration : beanContext.getActiveBeanRegistrations(type)) {
-            registration.bean().applyNotifyingChange(removed, added);
+            withheld.addAll(registration.bean().applyNotifyingChange(removed, added, notify));
         }
+        return withheld;
+    }
+
+    private static boolean advertisesLogging(Object server) {
+        McpSchema.ServerCapabilities capabilities = null;
+        if (server instanceof McpSyncServer sync) {
+            capabilities = sync.getServerCapabilities();
+        } else if (server instanceof McpAsyncServer async) {
+            capabilities = async.getServerCapabilities();
+        } else if (server instanceof McpStatelessSyncServer statelessSync) {
+            capabilities = statelessSync.getServerCapabilities();
+        } else if (server instanceof McpStatelessAsyncServer statelessAsync) {
+            capabilities = statelessAsync.getServerCapabilities();
+        }
+        return capabilities == null || capabilities.logging() != null;
     }
 
     /**

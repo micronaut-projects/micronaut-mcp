@@ -146,7 +146,7 @@ class McpReloaderTest {
 
     @Test
     void anUnchangedAndAnAddedToolStreamTheirNotificationsAfterAChange() throws ReflectiveOperationException {
-        context = start(true, "HTTP");
+        context = start(true, "HTTP", Map.of("reload.notifying", true));
         EmbeddedServer embeddedServer = context.getBean(EmbeddedServer.class).start();
 
         try (HttpClient client = context.createBean(HttpClient.class, embeddedServer.getURL())) {
@@ -159,6 +159,22 @@ class McpReloaderTest {
     }
 
         @Test
+    void anAddedToolDoesNotStreamOnAServerThatDoesNotAdvertiseLogging() throws ReflectiveOperationException {
+        context = start(true, "HTTP");
+        EmbeddedServer embeddedServer = context.getBean(EmbeddedServer.class).start();
+
+        try (HttpClient client = context.createBean(HttpClient.class, embeddedServer.getURL())) {
+            enable("reload.extra");
+            definitions().notifyDefinitionChange(List.of(), List.of(extraDefinition()));
+
+            // its clients were told the server sends no log messages: a restart enables them
+            HttpResponse<String> response = callTool(client, "extra-count", true);
+            assertTrue(response.getContentType().map(MediaType.APPLICATION_JSON_TYPE::matches).orElse(false), response.body());
+            assertTrue(response.body().contains("\"text\":\"extra counted\""), response.body());
+        }
+    }
+
+    @Test
     void aChangeOfTheServerConfigurationAsksForARestart() {
         context = start(true, "STDIO");
         ConfigurationRefresher refresher = context.getBean(ConfigurationRefresher.class);
@@ -187,7 +203,11 @@ class McpReloaderTest {
     }
 
     private ApplicationContext start(boolean development, String transport) {
-        Map<String, Object> properties = new HashMap<>();
+        return start(development, transport, Map.of());
+    }
+
+    private ApplicationContext start(boolean development, String transport, Map<String, Object> extra) {
+        Map<String, Object> properties = new HashMap<>(extra);
         properties.put("spec.name", SPEC);
         properties.put("micronaut.mcp.server.transport", transport);
         properties.put("micronaut.mcp.server.info.name", "reload");
@@ -283,12 +303,6 @@ class McpReloaderTest {
             return "hello";
         }
 
-        @Tool(name = "count", description = "Counts, telling its progress")
-        String count(McpRequestContext context) {
-            context.progress(1, 1, "counting");
-            return "counted";
-        }
-
         // the server has the prompts and resources capabilities only if it starts with some
         @Prompt(name = "hello-prompt", description = "A prompt")
         String helloPrompt() {
@@ -298,6 +312,20 @@ class McpReloaderTest {
         @Resource(uri = "reload://hello", name = "hello", description = "A resource")
         String helloResource() {
             return "hello";
+        }
+    }
+
+    /**
+     * A tool that may send notifications, so that the server advertises logging.
+     */
+    @Singleton
+    @Requires(property = "spec.name", value = SPEC)
+    @Requires(property = "reload.notifying", value = "true")
+    static class NotifyingTools {
+        @Tool(name = "count", description = "Counts, telling its progress")
+        String count(McpRequestContext context) {
+            context.progress(1, 1, "counting");
+            return "counted";
         }
     }
 

@@ -405,14 +405,15 @@ abstract sealed class AbstractMcpMethodRegistry<S, A, T, U> implements McpPrimit
     protected final Set<String> notifyingKeys() {
         Set<String> keys = notifyingKeys.get();
         if (keys == null) {
-            keys = methods.stream()
+            Set<String> computed = methods.stream()
                 .filter(m -> declaresRequestContext(m.method()))
                 .map(m -> notifyingKey(m.method()))
                 .filter(Objects::nonNull)
                 .collect(Collectors.toUnmodifiableSet());
-            notifyingKeys.set(keys);
+            // a development reload may have set them meanwhile: what it set wins
+            keys = notifyingKeys.compareAndSet(null, computed) ? computed : notifyingKeys.get();
         }
-        return keys;
+        return keys != null ? keys : Set.of();
     }
 
     /**
@@ -431,25 +432,40 @@ abstract sealed class AbstractMcpMethodRegistry<S, A, T, U> implements McpPrimit
      *
      * @param removed The methods of this registry that went
      * @param added The methods of this registry that came
+     * @param notify Whether a method that came may send notifications: not when the server does not advertise logging
+     * @return The keys of the methods that came that declare an {@link McpRequestContext} parameter but may not notify
      */
-    final void applyNotifyingChange(List<? extends ExecutableMethod<?, ?>> removed, List<? extends ExecutableMethod<?, ?>> added) {
-        Set<String> keys = new HashSet<>(notifyingKeys());
-        for (ExecutableMethod<?, ?> method : removed) {
-            String key = notifyingKey(method);
-            if (key != null) {
-                keys.remove(key);
-            }
-        }
+    final Set<String> applyNotifyingChange(List<? extends ExecutableMethod<?, ?>> removed,
+                                           List<? extends ExecutableMethod<?, ?>> added,
+                                           boolean notify) {
+        Set<String> withheld = new HashSet<>();
         for (ExecutableMethod<?, ?> method : added) {
             String key = notifyingKey(method);
-            if (key != null) {
-                keys.remove(key);
-                if (declaresRequestContext(method)) {
-                    keys.add(key);
-                }
+            if (key != null && !notify && declaresRequestContext(method)) {
+                withheld.add(key);
             }
         }
-        notifyingKeys.set(Set.copyOf(keys));
+        notifyingKeys();
+        notifyingKeys.updateAndGet(current -> {
+            Set<String> keys = current != null ? new HashSet<>(current) : new HashSet<>();
+            for (ExecutableMethod<?, ?> method : removed) {
+                String key = notifyingKey(method);
+                if (key != null) {
+                    keys.remove(key);
+                }
+            }
+            for (ExecutableMethod<?, ?> method : added) {
+                String key = notifyingKey(method);
+                if (key != null) {
+                    keys.remove(key);
+                    if (notify && declaresRequestContext(method)) {
+                        keys.add(key);
+                    }
+                }
+            }
+            return Set.copyOf(keys);
+        });
+        return withheld;
     }
 
     /**
