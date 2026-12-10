@@ -4,9 +4,6 @@ plugins {
 }
 version = "0.1"
 group = "example.micronaut"
-repositories {
-    mavenCentral()
-}
 
 application {
     mainClass = "example.micronaut.Application"
