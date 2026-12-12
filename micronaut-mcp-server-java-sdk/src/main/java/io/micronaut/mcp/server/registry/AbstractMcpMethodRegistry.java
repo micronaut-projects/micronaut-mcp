@@ -65,6 +65,7 @@ import java.lang.annotation.Annotation;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -132,7 +133,12 @@ abstract sealed class AbstractMcpMethodRegistry<S, A, T, U> implements McpPrimit
     protected final BeanContext beanContext;
     private final List<McpErrorExceptionMapper<?>> exceptionMappers;
     private List<RegisteredObserver> observers = List.of();
-    private final AtomicReference<Set<String>> notifyingNames = new AtomicReference<>();
+    private final AtomicReference<@Nullable Set<String>> notifyingKeys = new AtomicReference<>();
+    /**
+     * Guards the methods while what {@link #mayNotify} answers is first read from them, and while the context or a
+     * development reload changes them.
+     */
+    private final Object methodsLock = new Object();
     private final Map<Class<? extends Throwable>, Optional<McpErrorExceptionMapper<? extends Throwable>>> classToExceptionMapper = new ConcurrentHashMap<>();
     /**
      * The methods and unmapped exception types already logged with a stack trace.
@@ -373,7 +379,10 @@ abstract sealed class AbstractMcpMethodRegistry<S, A, T, U> implements McpPrimit
      */
     @SuppressWarnings({"unchecked", "rawtypes"})
     public final void addMethod(BeanDefinition<?> beanDefinition, ExecutableMethod<?, ?> method) {
-        methods.add(new Method(beanContext, beanDefinition, method, boundParameterTypes(), collectsValues(method)));
+        Method<Object> added = new Method(beanContext, beanDefinition, method, boundParameterTypes(), collectsValues(method));
+        synchronized (methodsLock) {
+            methods.add(added);
+        }
     }
 
     /**
@@ -395,16 +404,90 @@ abstract sealed class AbstractMcpMethodRegistry<S, A, T, U> implements McpPrimit
      * @return Whether the primitive declares an {@link McpRequestContext} parameter, so it may send notifications while it runs
      */
     public boolean mayNotify(String name) {
-        Set<String> names = notifyingNames.get();
-        if (names == null) {
-            names = methods.stream()
+        return notifyingKeys().contains(name);
+    }
+
+    /**
+     * @return The keys of the primitives that declare an {@link McpRequestContext} parameter, see {@link #notifyingKey}
+     */
+    protected final Set<String> notifyingKeys() {
+        Set<String> keys = notifyingKeys.get();
+        if (keys != null) {
+            return keys;
+        }
+        // only the first lookup takes the lock: it reads the methods, which the context and a reload may change
+        synchronized (methodsLock) {
+            return initializedNotifyingKeys();
+        }
+    }
+
+    private Set<String> initializedNotifyingKeys() {
+        Set<String> keys = notifyingKeys.get();
+        if (keys == null) {
+            keys = methods.stream()
                 .filter(m -> declaresRequestContext(m.method()))
-                .map(m -> primitiveName(m.method()))
+                .map(m -> notifyingKey(m.method()))
                 .filter(Objects::nonNull)
                 .collect(Collectors.toUnmodifiableSet());
-            notifyingNames.set(names);
+            notifyingKeys.set(keys);
         }
-        return names.contains(name);
+        return keys;
+    }
+
+    /**
+     * @param method A registered method
+     * @return The key {@link #mayNotify} knows the primitive of the method by, or {@code null} if it is not known by one:
+     * by default its {@linkplain #primitiveName(ExecutableMethod) name}
+     */
+    protected @Nullable String notifyingKey(ExecutableMethod<?, ?> method) {
+        return primitiveName(method);
+    }
+
+    /**
+     * Keeps what {@link #mayNotify} answers in step with a change of the methods in development mode: the primitives of
+     * the methods that went are forgotten, and those of the methods that came are known by whether they declare an
+     * {@link McpRequestContext} parameter. A method that came replaces the one with the same key.
+     *
+     * @param removed The methods of this registry that went
+     * @param added The methods of this registry that came
+     * @param notify Whether a method that came may send notifications: not when the server does not advertise logging
+     * @return The keys of the methods that came that declare an {@link McpRequestContext} parameter but may not notify
+     */
+    final Set<String> applyNotifyingChange(List<? extends ExecutableMethod<?, ?>> removed,
+                                           List<? extends ExecutableMethod<?, ?>> added,
+                                           boolean notify) {
+        Set<String> withheld = new HashSet<>();
+        synchronized (methodsLock) {
+            Set<String> keys = new HashSet<>(initializedNotifyingKeys());
+            removed.forEach(method -> removeKey(keys, method));
+            for (ExecutableMethod<?, ?> method : added) {
+                String key = removeKey(keys, method);
+                if (key != null && declaresRequestContext(method)) {
+                    (notify ? keys : withheld).add(key);
+                }
+            }
+            notifyingKeys.set(Set.copyOf(keys));
+        }
+        return withheld;
+    }
+
+    private @Nullable String removeKey(Set<String> keys, ExecutableMethod<?, ?> method) {
+        String key = notifyingKey(method);
+        if (key != null) {
+            keys.remove(key);
+        }
+        return key;
+    }
+
+    /**
+     * Forgets the registered methods, once the server is built from them, so that the registry keeps none of a
+     * generation a development reload retires. What {@link #mayNotify} answers is kept.
+     */
+    final void forgetMethods() {
+        synchronized (methodsLock) {
+            initializedNotifyingKeys();
+            methods.clear();
+        }
     }
 
     /**
