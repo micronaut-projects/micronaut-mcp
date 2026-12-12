@@ -60,7 +60,7 @@ abstract class AbstractMcpPrimitiveArgumentBinder<T> {
             return EMPTY;
         }
         try {
-            T result = conversionService.convertRequired(obj, context.getArgument().getType());
+            T result = conversionService.convertRequired(obj, context.getArgument());
             return () -> Optional.of(result);
         } catch (ConversionErrorException e) {
              return new ArgumentBinder.BindingResult<>() {
