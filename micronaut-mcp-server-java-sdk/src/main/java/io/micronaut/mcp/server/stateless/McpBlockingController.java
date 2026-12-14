@@ -30,7 +30,6 @@ import io.micronaut.json.JsonMapper;
 import io.micronaut.mcp.conf.server.McpServerConfiguration;
 import io.micronaut.mcp.server.context.BlockingMcpRequestContext;
 import io.micronaut.scheduling.TaskExecutors;
-import io.micronaut.scheduling.annotation.ExecuteOn;
 import io.modelcontextprotocol.json.McpJsonMapper;
 import io.modelcontextprotocol.server.McpStatelessServerHandler;
 import io.modelcontextprotocol.server.McpTransportContextExtractor;
@@ -46,11 +45,12 @@ import java.util.concurrent.ExecutorService;
 /**
  * The MCP endpoint of a synchronous server. Requests are handled on the blocking executor, which runs on virtual threads
  * where they are available, and the server invokes the primitives on that same thread, so the request context propagates
- * to them and they may block.
+ * to them and they may block. The route itself runs on the event loop: it only subscribes to the response on the blocking
+ * executor, so the server writes the events of a streamed response as they are emitted rather than on the blocking
+ * executor, whose threads the running primitives may all hold.
  */
 @Controller(McpController.PATH)
 @Requires(property = McpServerConfiguration.PROPERTY_REACTIVE, value = StringUtils.FALSE, defaultValue = StringUtils.FALSE)
-@ExecuteOn(TaskExecutors.BLOCKING)
 @Internal
 final class McpBlockingController extends McpController {
     private final McpStreamingPolicy streamingPolicy;
@@ -79,7 +79,7 @@ final class McpBlockingController extends McpController {
             var requestContext = PropagatedContext.getOrEmpty().plus(new BlockingMcpRequestContext(Thread.currentThread(), context));
             return Mono.from(ReactivePropagation.propagate(requestContext, handle(request, body, streaming)));
         });
-        // Let the route return so the first notification can be written while the worker continues.
-        return streaming ? result.subscribeOn(blockingScheduler) : result;
+        // The route returns at once, so the first notification can be written while the worker continues
+        return result.subscribeOn(blockingScheduler);
     }
 }
