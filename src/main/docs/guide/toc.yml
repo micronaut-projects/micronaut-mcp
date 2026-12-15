@@ -17,6 +17,7 @@ server:
     serverCapabilities: Server Capabilities
   stdio: STDIO Transport
   testingYourMcpServer: Testing your MCP Server
+  developmentMode: Development Mode
   context: MCP Transport Context
   requestContext: MCP Request Context
   observability: Observability
