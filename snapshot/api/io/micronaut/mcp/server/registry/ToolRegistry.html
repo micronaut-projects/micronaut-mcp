@@ -88,6 +88,8 @@ loadScripts(document, 'script');</script>
 <li><a href="#streamMethods()" tabindex="0">streamMethods()</a></li>
 <li><a href="#isNotEmpty()" tabindex="0">isNotEmpty()</a></li>
 <li><a href="#mayNotify(java.lang.String)" tabindex="0">mayNotify(String)</a></li>
+<li><a href="#notifyingKeys()" tabindex="0">notifyingKeys()</a></li>
+<li><a href="#notifyingKey(io.micronaut.inject.ExecutableMethod)" tabindex="0">notifyingKey(ExecutableMethod)</a></li>
 <li><a href="#hasNotifyingMethods()" tabindex="0">hasNotifyingMethods()</a></li>
 <li><a href="#declaresRequestContext(io.micronaut.inject.ExecutableMethod)" tabindex="0">declaresRequestContext(ExecutableMethod)</a></li>
 <li><a href="#mcpError(io.micronaut.inject.ExecutableMethod,java.lang.Throwable)" tabindex="0">mcpError(ExecutableMethod, Throwable)</a></li>
@@ -247,6 +249,12 @@ it, another <code>McpError</code> is returned unchanged, and any other failure b
 <div class="col-first even-row-color method-summary-table method-summary-table-tab1 method-summary-table-tab4"><code>protected static @Nullable <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/Map.html" title="class or interface in java.util" class="external-link">Map</a><wbr>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>,<wbr><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Object.html" title="class or interface in java.lang" class="external-link">Object</a>&gt;</code></div>
 <div class="col-second even-row-color method-summary-table method-summary-table-tab1 method-summary-table-tab4"><code><a href="#meta(io.micronaut.inject.ExecutableMethod)" class="member-name-link">meta</a><wbr>(io.micronaut.inject.ExecutableMethod&lt;?,<wbr>?&gt;&nbsp;method)</code></div>
 <div class="col-last even-row-color method-summary-table method-summary-table-tab1 method-summary-table-tab4">&nbsp;</div>
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>protected @Nullable <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a></code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#notifyingKey(io.micronaut.inject.ExecutableMethod)" class="member-name-link">notifyingKey</a><wbr>(io.micronaut.inject.ExecutableMethod&lt;?,<wbr>?&gt;&nbsp;method)</code></div>
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">&nbsp;</div>
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>protected final <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/Set.html" title="class or interface in java.util" class="external-link">Set</a><wbr>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&gt;</code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#notifyingKeys()" class="member-name-link">notifyingKeys</a>()</code></div>
+<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">&nbsp;</div>
 <div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>protected <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a></code></div>
 <div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#primitiveName(io.micronaut.inject.ExecutableMethod)" class="member-name-link">primitiveName</a><wbr>(io.micronaut.inject.ExecutableMethod&lt;?,<wbr>?&gt;&nbsp;method)</code></div>
 <div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">&nbsp;</div>
@@ -638,6 +646,33 @@ Registries that do not collect reject such methods when they are added.</div>
 <dd><code>name</code> - The name a request designates a primitive by, as <a href="#primitiveName(io.micronaut.inject.ExecutableMethod)"><code>primitiveName(ExecutableMethod)</code></a> gives it</dd>
 <dt>Returns:</dt>
 <dd>Whether the primitive declares an <a href="../context/McpRequestContext.html" title="interface in io.micronaut.mcp.server.context"><code>McpRequestContext</code></a> parameter, so it may send notifications while it runs</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="notifyingKeys()">
+<h3>notifyingKeys</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">protected final</span>&nbsp;<span class="return-type"><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/Set.html" title="class or interface in java.util" class="external-link">Set</a>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&gt;</span>&nbsp;<span class="element-name">notifyingKeys</span>()</div>
+<dl class="notes">
+<dt>Returns:</dt>
+<dd>The keys of the primitives that declare an <a href="../context/McpRequestContext.html" title="interface in io.micronaut.mcp.server.context"><code>McpRequestContext</code></a> parameter, see <a href="#notifyingKey(io.micronaut.inject.ExecutableMethod)"><code>notifyingKey(ExecutableMethod)</code></a></dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="notifyingKey(io.micronaut.inject.ExecutableMethod)">
+<h3>notifyingKey</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">protected</span>&nbsp;<span class="return-type">@Nullable <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a></span>&nbsp;<span class="element-name">notifyingKey</span><wbr><span class="parameters">(io.micronaut.inject.ExecutableMethod&lt;?,<wbr>?&gt;&nbsp;method)</span></div>
+<dl class="notes">
+<dt>Parameters:</dt>
+<dd><code>method</code> - A registered method</dd>
+<dt>Returns:</dt>
+<dd>The key <a href="#mayNotify(java.lang.String)"><code>mayNotify(String)</code></a> knows the primitive of the method by, or <code>null</code> if it is not known by one:
+by default its <a href="#primitiveName(io.micronaut.inject.ExecutableMethod)">name</a></dd>
 </dl>
 </div>
 </section>
