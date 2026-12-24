@@ -14,9 +14,15 @@ micronaut:
 
 snippet::io.micronaut.mcp.docs.dynamic.Plugins[project-base="test-suite-docs", tags="imports,clazz"]
 
+[.lang-typescript]
+NOTE: The methods of `McpSyncServer` and `McpStatelessSyncServer` block, which is not allowed on an event loop. Call `install` and `uninstall` from a method annotated with `@ExecuteOn(TaskExecutors.BLOCKING)`.
+
 Without it, `addTool`, `addPrompt`, `addResource` and `addResourceTemplate` fail with `IllegalStateException`, for example `Server must be configured with tool capabilities`. `resources.list-changed` also covers resource templates, and `resources.subscribe` alone does not advertise the resources capability.
 
 On `McpAsyncServer` and `McpStatelessAsyncServer`, `addTool`, `removeTool` and the other methods return a `Mono` that does nothing until it is subscribed to. Subscribe to it, or return it from a reactive method (`return server.addTool(spec);`), or the primitive is neither added nor removed.
+
+[.lang-typescript]
+In TypeScript, await it: `await server.addTool(spec);`.
 
 Over STDIO, when `micronaut.mcp.server.tools.list-changed` (or the `prompts` or `resources` equivalent) is `true`, the server notifies the client that the list changed. Otherwise, clients are not told that the list changed: they see a change only if they call `tools/list` (or `prompts/list`, `resources/list`) again, which many clients do only when they reconnect or start a new session. The HTTP transport cannot send notifications outside the response to a request, so it never advertises list changes or resource subscriptions, whatever the configuration, and its clients are never told. If clients must see changes right away, use the STDIO transport with `list-changed` set to `true`.
 

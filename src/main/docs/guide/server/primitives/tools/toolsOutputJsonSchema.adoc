@@ -8,6 +8,9 @@ For example, you can use a Java record to define your tool output:
 [.lang-python]
 For example, you can use a dataclass to define your tool output:
 
+[.lang-typescript]
+For example, you can use a class to define your tool output:
+
 snippet::io.micronaut.mcp.docs.tools.jsonschema.output.FenEvaluationResponse[project-base="test-suite-docs", tags="imports,clazz"]
 
 [.lang-java.lang-kotlin.lang-groovy]
@@ -15,6 +18,9 @@ Then, use the Java record as the method return type:
 
 [.lang-python]
 Then, use the dataclass as the method return type:
+
+[.lang-typescript]
+Then, use the class as the method return type:
 
 snippet::io.micronaut.mcp.docs.tools.jsonschema.output.Tools[project-base="test-suite-docs", tags="fakepackage,imports,clazz"]
 
