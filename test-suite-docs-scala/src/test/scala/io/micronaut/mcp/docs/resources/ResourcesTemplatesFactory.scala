@@ -22,7 +22,9 @@ class ResourcesTemplatesFactory(pgnLoader: PgnLoader):
   def pgnResourceTemplateSpecification(): McpStatelessServerFeatures.SyncResourceTemplateSpecification =
     McpStatelessServerFeatures.SyncResourceTemplateSpecification(
       pgnResourceTemplate,
-      (_, request) => ResourcesFactory.readResourceResult(request.uri(), pgnLoader))
+      (_, request) => ResourcesFactory.readResourceResult(request.uri(), pgnLoader.loadPgn(round(request.uri()))))
+
+  private def round(uri: String): Int = uri.substring(uri.lastIndexOf('/') + 1).toInt
 
   private def pgnResourceTemplate: McpSchema.ResourceTemplate =
     McpSchema.ResourceTemplate(

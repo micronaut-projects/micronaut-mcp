@@ -14,6 +14,7 @@ import io.modelcontextprotocol.server.McpStatelessServerFeatures
 import io.modelcontextprotocol.spec.McpSchema
 import jakarta.inject.Singleton
 
+import java.nio.charset.StandardCharsets
 import scala.jdk.CollectionConverters.*
 import scala.jdk.OptionConverters.*
 import scala.util.Using
@@ -23,19 +24,19 @@ import scala.util.Using
 //tag::clazz[]
 @Context
 @Factory
-class ResourcesFactory(resourceLoader: ResourceLoader, pgnLoader: PgnLoader):
+class ResourcesFactory(resourceLoader: ResourceLoader):
 
   @EachBean(classOf[PgnFile])
   @Singleton
   def createPgnSyncResourceSpecification(pgnFile: PgnFile): McpStatelessServerFeatures.SyncResourceSpecification =
     McpStatelessServerFeatures.SyncResourceSpecification(
       resource(pgnFile),
-      (_, request) => ResourcesFactory.readResourceResult(request.uri(), pgnLoader))
+      (_, request) => ResourcesFactory.readResourceResult(request.uri(), pgnText(pgnFile.path)))
 
   private def resource(pgnFile: PgnFile): McpSchema.Resource =
     val round = pgnFile.round
     val title = s"PGN of the Round $round game of the World Chess Championship"
-    val size = pgnSize(pgnFile.path).getOrElse(
+    val size = pgn(pgnFile.path).map(_.length.toLong).getOrElse(
       throw ConfigurationException(s"unable find resource for path ${pgnFile.path}"))
     McpSchema.Resource(
       s"pgn://round/$round",
@@ -47,17 +48,19 @@ class ResourcesFactory(resourceLoader: ResourceLoader, pgnLoader: PgnLoader):
       null,
       null)
 
-  private def pgnSize(path: String): Option[Long] =
+  private def pgnText(path: String): Option[String] =
+    pgn(path).map(bytes => String(bytes, StandardCharsets.UTF_8))
+
+  private def pgn(path: String): Option[Array[Byte]] =
     resourceLoader.getResourceAsStream(path).toScala
-      .map(inputStream => Using.resource(inputStream)(_.readAllBytes().length.toLong))
+      .map(inputStream => Using.resource(inputStream)(_.readAllBytes()))
 
 object ResourcesFactory:
 
   val PgnMimeType = "application/x-chess-pgn"
 
-  def readResourceResult(uri: String, pgnLoader: PgnLoader): McpSchema.ReadResourceResult =
-    val round = uri.substring(uri.lastIndexOf('/') + 1).toInt
-    val contents: List[McpSchema.ResourceContents] = pgnLoader.loadPgn(round)
+  def readResourceResult(uri: String, pgn: Option[String]): McpSchema.ReadResourceResult =
+    val contents: List[McpSchema.ResourceContents] = pgn
       .map(text => McpSchema.TextResourceContents(uri, PgnMimeType, text))
       .toList
     McpSchema.ReadResourceResult(contents.asJava)
