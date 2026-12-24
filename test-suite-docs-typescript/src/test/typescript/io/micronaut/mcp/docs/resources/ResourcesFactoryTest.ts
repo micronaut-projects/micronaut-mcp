@@ -4,6 +4,7 @@ import { HttpClient } from "java:io.micronaut.http.client";
 import { Client } from "java:io.micronaut.http.client.annotation";
 import { HttpClientResponseException } from "java:io.micronaut.http.client.exceptions";
 import { MicronautTest } from "java:io.micronaut.test.extensions.junit5.annotation";
+import { McpSchema } from "java:io.modelcontextprotocol.spec";
 import { Inject } from "java:jakarta.inject";
 import { String as JavaString } from "java:java.lang";
 import { Assertions, Test } from "java:org.junit.jupiter.api";
@@ -54,7 +55,9 @@ export class ResourcesFactoryTest {
                 throw e;
             }
             const body = e.getResponse().getBody(JavaString).orElse("");
-            Assertions.assertTrue(body.includes("resource for round not found"), body);
+            const { error } = JSON.parse(body);
+            Assertions.assertEquals(McpSchema.ErrorCodes.RESOURCE_NOT_FOUND, error.code);
+            Assertions.assertEquals("resource for round not found", error.message);
             return;
         }
         Assertions.fail("the round does not exist");
