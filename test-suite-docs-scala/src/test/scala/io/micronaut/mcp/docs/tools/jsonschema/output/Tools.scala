@@ -9,10 +9,10 @@ package example.micronaut
 //tag::imports[]
 import io.micronaut.context.annotation.Requires
 import io.micronaut.mcp.annotations.Tool
-import io.micronaut.mcp.docs.tools.jsonschema.FenEvaluationRequest
 import io.micronaut.mcp.server.context.MicronautMcpTransportContext
 import jakarta.inject.Singleton
 //end::imports[]
+import io.micronaut.mcp.docs.tools.jsonschema.FenEvaluationRequest
 
 @Requires(property = "spec.name", value = "OutputJsonSchemaToolsTest")
 //tag::clazz[]
