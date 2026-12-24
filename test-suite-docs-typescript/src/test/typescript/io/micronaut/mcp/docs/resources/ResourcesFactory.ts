@@ -30,7 +30,7 @@ export class ResourcesFactory {
     }
 
     static readResourceResult(uri: string, pgnLoader: PgnLoader): McpSchema.ReadResourceResult {
-        const round = Number.parseInt(uri.substring(uri.lastIndexOf("/") + 1));
+        const round = Number(uri.substring(uri.lastIndexOf("/") + 1));
         const text = pgnLoader.loadPgn(round);
         const contents = text === null ? [] : [new McpSchema.TextResourceContents(uri, ResourcesFactory.PGN_MIME_TYPE, text)];
         return new McpSchema.ReadResourceResult(contents);
