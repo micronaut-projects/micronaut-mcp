@@ -9,7 +9,11 @@ export class PgnLoader {
     }
 
     loadPgn(round: int): string | null {
-        const data = this.read(`classpath:fidewwc2024/round_${round}.pgn`);
+        return this.loadPath(`classpath:fidewwc2024/round_${round}.pgn`);
+    }
+
+    loadPath(path: string): string | null {
+        const data = this.read(path);
         return data === null ? null : new TextDecoder().decode(data);
     }
 

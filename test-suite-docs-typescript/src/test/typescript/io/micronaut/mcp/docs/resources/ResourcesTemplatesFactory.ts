@@ -6,6 +6,7 @@ import { Factory } from "java:io.micronaut.context.annotation";
 import { McpStatelessServerFeatures } from "java:io.modelcontextprotocol.server";
 import { McpSchema } from "java:io.modelcontextprotocol.spec";
 import { Singleton } from "java:jakarta.inject";
+import type { int } from "micronaut";
 import { PgnLoader } from "./PgnLoader";
 import { ResourcesFactory } from "./ResourcesFactory";
 //end::imports[]
@@ -21,7 +22,11 @@ export class ResourcesTemplatesFactory {
     @Singleton
     pgnResourceTemplateSpecification(): McpStatelessServerFeatures.SyncResourceTemplateSpecification {
         return new McpStatelessServerFeatures.SyncResourceTemplateSpecification(this.createPgnResourceTemplate(),
-            (context, request) => ResourcesFactory.readResourceResult(request.uri(), this.pgnLoader));
+            (context, request) => ResourcesFactory.readResourceResult(request.uri(), this.pgnLoader.loadPgn(this.round(request.uri()))));
+    }
+
+    private round(uri: string): int {
+        return Number(uri.substring(uri.lastIndexOf("/") + 1));
     }
 
     private createPgnResourceTemplate(): McpSchema.ResourceTemplate {

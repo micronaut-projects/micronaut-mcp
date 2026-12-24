@@ -5,7 +5,7 @@ import { Requires } from "java:io.micronaut.context.annotation";
 import { Context, EachBean, Factory } from "java:io.micronaut.context.annotation";
 import { ConfigurationException } from "java:io.micronaut.context.exceptions";
 import { McpStatelessServerFeatures } from "java:io.modelcontextprotocol.server";
-import { McpSchema } from "java:io.modelcontextprotocol.spec";
+import { McpError, McpSchema } from "java:io.modelcontextprotocol.spec";
 import { Singleton } from "java:jakarta.inject";
 import { PgnFile } from "./PgnFile";
 import { PgnLoader } from "./PgnLoader";
@@ -26,14 +26,14 @@ export class ResourcesFactory {
     @Singleton
     createPgnSyncResourceSpecification(pgnFile: PgnFile): McpStatelessServerFeatures.SyncResourceSpecification {
         return new McpStatelessServerFeatures.SyncResourceSpecification(this.resource(pgnFile),
-            (context, request) => ResourcesFactory.readResourceResult(request.uri(), this.pgnLoader));
+            (context, request) => ResourcesFactory.readResourceResult(request.uri(), this.pgnLoader.loadPath(`${pgnFile.path}`)));
     }
 
-    static readResourceResult(uri: string, pgnLoader: PgnLoader): McpSchema.ReadResourceResult {
-        const round = Number(uri.substring(uri.lastIndexOf("/") + 1));
-        const text = pgnLoader.loadPgn(round);
-        const contents = text === null ? [] : [new McpSchema.TextResourceContents(uri, ResourcesFactory.PGN_MIME_TYPE, text)];
-        return new McpSchema.ReadResourceResult(contents);
+    static readResourceResult(uri: string, pgn: string | null): McpSchema.ReadResourceResult {
+        if (pgn === null) {
+            throw new McpError(new McpSchema.JSONRPCResponse.JSONRPCError(McpSchema.ErrorCodes.RESOURCE_NOT_FOUND, "resource for round not found", null));
+        }
+        return new McpSchema.ReadResourceResult([new McpSchema.TextResourceContents(uri, ResourcesFactory.PGN_MIME_TYPE, pgn)]);
     }
 
     private resource(pgnFile: PgnFile): McpSchema.Resource {

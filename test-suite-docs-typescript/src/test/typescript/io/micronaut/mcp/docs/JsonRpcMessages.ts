@@ -15,7 +15,7 @@ export const EXPECTED_TOOLS_LIST_WITH_INPUT_AND_OUTPUT_SCHEMA = `{"jsonrpc":"2.0
 
 export const EXPECTED_TOOLS_CALL_WITH_OUTPUT_SCHEMA = `{"jsonrpc":"2.0","id":4,"result":{"content":[{"type":"text","text":"{\\"fen\\":\\"r1bqk2r/ppp2ppp/2n5/1BbpP3/3Nn3/8/PPP2PPP/RNBQK2R w KQkq - 1 8\\",\\"evaluation\\":\\"+0.12\\"}"}],"isError":false,"structuredContent":{"evaluation":"+0.12","fen":"r1bqk2r/ppp2ppp/2n5/1BbpP3/3Nn3/8/PPP2PPP/RNBQK2R w KQkq - 1 8"}}}`;
 
-export const EXPECTED_HELLO_WORLD_TOOL_ANNOTATIONS = `,"annotations":{"title":"Hello World","readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false,"returnDirect":true}}]}}`;
+export const EXPECTED_HELLO_WORLD_TOOL_ANNOTATIONS = `{"title":"Hello World","readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false,"returnDirect":true}`;
 
 export const SEARCH_TOOL_CALL = `{"jsonrpc":"2.0","id":20,"method":"tools/call","params":{"name":"search","arguments":{"query":"security"}}}`;
 
