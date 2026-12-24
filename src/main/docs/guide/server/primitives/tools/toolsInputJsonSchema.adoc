@@ -8,6 +8,11 @@ For example, you can use a Java record to define your tool input:
 [.lang-python]
 For example, you can use a dataclass to define your tool input (the attribute docstrings become the property descriptions of the JSON schema):
 
+[.multi-language-text.lang-scala]
+--
+For example, you can use a case class to define your tool input (the values of `@JsonPropertyDescription` become the property descriptions of the JSON schema):
+--
+
 snippet::io.micronaut.mcp.docs.tools.jsonschema.FenEvaluationRequest[project-base="test-suite-docs", tags="imports,clazz"]
 
 [.lang-java.lang-kotlin.lang-groovy]
@@ -15,5 +20,10 @@ Then, just use the Java record as the method parameter:
 
 [.lang-python]
 Then, just use the dataclass as the method parameter:
+
+[.multi-language-text.lang-scala]
+--
+Then, just use the case class as the method parameter:
+--
 
 snippet::io.micronaut.mcp.docs.tools.jsonschema.Tools[project-base="test-suite-docs", tags="fakepackage,imports,clazz"]
