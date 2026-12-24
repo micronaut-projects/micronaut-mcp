@@ -8,7 +8,7 @@ For example, you can use a Java record to define your tool output:
 [.lang-python]
 For example, you can use a dataclass to define your tool output:
 
-[.lang-scala]
+[.multi-language-text.lang-scala]
 --
 For example, you can use a case class to define your tool output:
 --
@@ -21,7 +21,7 @@ Then, use the Java record as the method return type:
 [.lang-python]
 Then, use the dataclass as the method return type:
 
-[.lang-scala]
+[.multi-language-text.lang-scala]
 --
 Then, use the case class as the method return type:
 --

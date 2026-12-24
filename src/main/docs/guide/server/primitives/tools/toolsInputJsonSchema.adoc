@@ -8,7 +8,7 @@ For example, you can use a Java record to define your tool input:
 [.lang-python]
 For example, you can use a dataclass to define your tool input (the attribute docstrings become the property descriptions of the JSON schema):
 
-[.lang-scala]
+[.multi-language-text.lang-scala]
 --
 For example, you can use a case class to define your tool input (the values of `@JsonPropertyDescription` become the property descriptions of the JSON schema):
 --
@@ -21,7 +21,7 @@ Then, just use the Java record as the method parameter:
 [.lang-python]
 Then, just use the dataclass as the method parameter:
 
-[.lang-scala]
+[.multi-language-text.lang-scala]
 --
 Then, just use the case class as the method parameter:
 --
