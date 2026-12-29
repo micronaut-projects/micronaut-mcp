@@ -31,15 +31,18 @@ class NestedOutputSchemaTest {
             """));
         Map<String, Object> response = mapper.readValue(reply, Argument.mapOf(String.class, Object.class));
         Map<?, ?> result = (Map<?, ?>) response.get("result");
-        Map<?, ?> tool = (Map<?, ?>) ((List<?>) result.get("tools")).getFirst();
-        Map<?, ?> schema = (Map<?, ?>) tool.get("outputSchema");
-        assertFalse(schema.isEmpty());
-        Set<String> ids = new HashSet<>();
-        collectIds(schema, ids);
-        assertReferencesResolve(schema, URI.create((String) schema.get("$id")), ids);
-        String advertised = mapper.writeValueAsString(schema);
-        assertTrue(advertised.contains("\"text\""), advertised);
-        assertTrue(advertised.contains("\"id\""), advertised);
+        List<?> tools = (List<?>) result.get("tools");
+        assertEquals(2, tools.size());
+        for (Object tool : tools) {
+            Map<?, ?> schema = (Map<?, ?>) ((Map<?, ?>) tool).get("outputSchema");
+            assertFalse(schema.isEmpty());
+            Set<String> ids = new HashSet<>();
+            collectIds(schema, ids);
+            assertReferencesResolve(schema, URI.create((String) schema.get("$id")), ids);
+            String advertised = mapper.writeValueAsString(schema);
+            assertTrue(advertised.contains("\"text\""), advertised);
+            assertTrue(advertised.contains("\"id\""), advertised);
+        }
     }
 
     @Test

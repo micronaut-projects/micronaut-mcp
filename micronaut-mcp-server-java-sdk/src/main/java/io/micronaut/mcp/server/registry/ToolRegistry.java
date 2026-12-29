@@ -346,7 +346,7 @@ public final class ToolRegistry extends AbstractMcpMethodRegistry<McpServerFeatu
             toolBuilder.inputSchema(inputSchema(toolMethod, ToolRegistry::toolArgumentName, ToolRegistry::toolArgDescription));
         }
         toolOutputSchema(method).ifPresent(schema -> toolBuilder.outputSchema(mcpJsonMapper,
-            new SchemaBundler(jsonMapper, method.getReturnType().getType().getClassLoader()).bundle(schema)));
+            new SchemaBundler(jsonMapper, resultArgument(method).getType().getClassLoader()).bundle(schema)));
         toolBuilder.icons(icons(method));
         toolBuilder.meta(meta(method));
         return toolBuilder.build();
