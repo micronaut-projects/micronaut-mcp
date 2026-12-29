@@ -19,6 +19,8 @@ import io.modelcontextprotocol.common.McpTransportContext;
 import io.modelcontextprotocol.spec.McpSchema;
 import org.jspecify.annotations.Nullable;
 
+import java.util.Map;
+
 /**
  * The request a tool, prompt, resource or completion method is invoked for. Declare a parameter of this type to report
  * progress, send log messages to the client, or check whether the client disconnected.
@@ -47,6 +49,28 @@ public interface McpRequestContext {
      * @return The transport context of the request
      */
     McpTransportContext transportContext();
+
+    /**
+     * The metadata the client sent with the request, in {@code params._meta}. It is client input: the server does not
+     * validate it.
+     *
+     * @return The metadata, which cannot be modified, or an empty map if the client sent none
+     * @since 2.3.0
+     */
+    default Map<String, Object> meta() {
+        return Map.of();
+    }
+
+    /**
+     * The session ID the client sent in the {@code Mcp-Session-Id} header of an HTTP request. The stateless HTTP server
+     * does not issue or verify session IDs, so do not use it to authenticate or authorize a client.
+     *
+     * @return The session ID, or {@code null} if the client sent none or the transport has no such header, as with STDIO
+     * @since 2.3.0
+     */
+    default @Nullable String sessionId() {
+        return transportContext() instanceof MicronautMcpTransportContext context ? context.sessionId() : null;
+    }
 
     /**
      * The progress token the client sent with the request: a string of at most 256 characters, or an integer, as the

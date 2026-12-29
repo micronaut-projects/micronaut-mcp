@@ -12,6 +12,7 @@ import org.junit.jupiter.api.Test;
 import reactor.core.publisher.Mono;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -84,6 +85,28 @@ class DefaultMcpRequestContextTest {
         assertNull(context.progressToken());
         context.progress(1);
         assertEquals(List.of(), session.notifications);
+    }
+
+    @Test
+    void theMetadataOfTheRequestIsReadOnlyAndMayHoldNullValues() {
+        Map<String, Object> sent = new HashMap<>();
+        sent.put("example.com/trace", "t1");
+        sent.put("example.com/parent", null);
+        McpSchema.CallToolRequest request = McpSchema.CallToolRequest.builder().name("tool").arguments(Map.of()).meta(sent).build();
+        for (Object transport : List.of(McpTransportContext.EMPTY, exchange(new RecordingSession()),
+            new McpSyncServerExchange(exchange(new RecordingSession())))) {
+            Map<String, Object> meta = DefaultMcpRequestContext.of(transport, request, false).meta();
+            assertEquals(sent, meta);
+            assertThrows(UnsupportedOperationException.class, () -> meta.put("k", "v"));
+        }
+    }
+
+    @Test
+    void withoutMetadataOrASessionHeaderThereIsNone() {
+        McpSchema.CallToolRequest request = McpSchema.CallToolRequest.builder().name("tool").arguments(Map.of()).build();
+        McpRequestContext context = DefaultMcpRequestContext.of(exchange(new RecordingSession()), request, false);
+        assertEquals(Map.of(), context.meta());
+        assertNull(context.sessionId());
     }
 
     private static McpSchema.CallToolRequest withToken(Object token) {

@@ -25,6 +25,10 @@ import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.Map;
+
 /**
  * The {@link McpRequestContext} of a request received over STDIO, through the SDK server exchange, or over HTTP, through
  * the {@link McpNotificationEmitter} of the request.
@@ -45,19 +49,22 @@ public final class DefaultMcpRequestContext implements McpRequestContext {
     private final @Nullable McpNotificationEmitter emitter;
     private final @Nullable Object progressToken;
     private final @Nullable Thread receivingThread;
+    private final Map<String, Object> meta;
 
     private DefaultMcpRequestContext(McpTransportContext transportContext,
                                      @Nullable McpSyncServerExchange syncExchange,
                                      @Nullable McpAsyncServerExchange asyncExchange,
                                      @Nullable McpNotificationEmitter emitter,
                                      @Nullable Object progressToken,
-                                     @Nullable Thread receivingThread) {
+                                     @Nullable Thread receivingThread,
+                                     Map<String, Object> meta) {
         this.transportContext = transportContext;
         this.syncExchange = syncExchange;
         this.asyncExchange = asyncExchange;
         this.emitter = emitter;
         this.progressToken = progressToken;
         this.receivingThread = receivingThread;
+        this.meta = meta;
     }
 
     /**
@@ -68,16 +75,17 @@ public final class DefaultMcpRequestContext implements McpRequestContext {
      */
     public static McpRequestContext of(@Nullable Object context, @Nullable Object request, boolean onReceivingThread) {
         Object progressToken = progressToken(request);
+        Map<String, Object> meta = meta(request);
         if (context instanceof McpSyncServerExchange exchange) {
-            return new DefaultMcpRequestContext(exchange.transportContext(), exchange, null, null, progressToken, null);
+            return new DefaultMcpRequestContext(exchange.transportContext(), exchange, null, null, progressToken, null, meta);
         }
         if (context instanceof McpAsyncServerExchange exchange) {
             return new DefaultMcpRequestContext(exchange.transportContext(), null, exchange, null, progressToken,
-                onReceivingThread ? Thread.currentThread() : null);
+                onReceivingThread ? Thread.currentThread() : null, meta);
         }
         McpTransportContext transportContext = context instanceof McpTransportContext c ? c : McpTransportContext.EMPTY;
         McpNotificationEmitter emitter = transportContext instanceof HttpRequestMcpTransportContext http ? http.emitter() : currentEmitter();
-        return new DefaultMcpRequestContext(transportContext, null, null, emitter, progressToken, null);
+        return new DefaultMcpRequestContext(transportContext, null, null, emitter, progressToken, null, meta);
     }
 
     /**
@@ -96,6 +104,12 @@ public final class DefaultMcpRequestContext implements McpRequestContext {
         return token instanceof Integer || token instanceof Long ? token : null;
     }
 
+    private static Map<String, Object> meta(@Nullable Object request) {
+        Map<String, Object> meta = request instanceof McpSchema.Request r ? r.meta() : null;
+        // not Map.copyOf, which rejects the null values JSON allows
+        return meta == null ? Map.of() : Collections.unmodifiableMap(new LinkedHashMap<>(meta));
+    }
+
     /**
      * @return The emitter of the HTTP request in scope, for a transport context that does not carry the request, such as
      * one from a replaced {@link io.modelcontextprotocol.server.McpTransportContextExtractor}
@@ -109,6 +123,11 @@ public final class DefaultMcpRequestContext implements McpRequestContext {
     @Override
     public McpTransportContext transportContext() {
         return transportContext;
+    }
+
+    @Override
+    public Map<String, Object> meta() {
+        return meta;
     }
 
     @Override

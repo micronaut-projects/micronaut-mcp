@@ -8,6 +8,12 @@ The parameter is not part of the tool's input schema or of the prompt's argument
 
 `McpRequestContext` is an interface, so a unit test that calls a primitive method directly can pass a mock or its own implementation.
 
+=== Metadata and session
+
+`meta()` returns the metadata the client sent with the request in `_meta`, or an empty map. `sessionId()` returns the value of the `Mcp-Session-Id` header of an HTTP request, or `null` if the client sent none; it is always `null` over STDIO.
+
+WARNING: Both are client input. The stateless HTTP server does not issue or verify session IDs, so do not use either to authenticate or authorize a client.
+
 === Progress
 
 `progress` sends a notification only when the client sent a progress token with the request, in `_meta.progressToken`; otherwise it does nothing. `progressToken()` returns the token, or `null`. Since every progress notification repeats it, the token must be a string of at most 256 characters or an integer, as the protocol allows; another token is ignored, as if the client had not asked for progress.
