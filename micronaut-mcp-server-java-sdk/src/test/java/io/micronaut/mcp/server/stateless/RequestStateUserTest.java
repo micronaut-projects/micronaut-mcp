@@ -3,7 +3,6 @@ package io.micronaut.mcp.server.stateless;
 import io.micronaut.context.ApplicationContext;
 import io.micronaut.context.annotation.Replaces;
 import io.micronaut.context.annotation.Requires;
-import io.micronaut.context.annotation.Value;
 import io.micronaut.core.async.publisher.Publishers;
 import io.micronaut.core.type.Argument;
 import io.micronaut.http.HttpRequest;
@@ -22,9 +21,11 @@ import io.modelcontextprotocol.spec.McpSchema;
 import jakarta.inject.Singleton;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.reactivestreams.Publisher;
 
 import java.security.Principal;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -32,7 +33,6 @@ import java.util.Locale;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -45,12 +45,7 @@ class RequestStateUserTest {
     @ParameterizedTest
     @CsvSource({"false,none", "false,map", "false,wrapper", "true,none", "true,map", "true,wrapper"})
     void theStateBelongsToTheUser(boolean reactive, String customContext) {
-        try (EmbeddedServer server = ApplicationContext.run(EmbeddedServer.class, Map.of(
-                "spec.name", "RequestStateUserTest",
-                "custom-context", customContext,
-                "micronaut.server.port", -1,
-                "micronaut.mcp.server.reactive", reactive,
-                "micronaut.mcp.server.transport", "HTTP"));
+        try (EmbeddedServer server = server(reactive, customContext);
              HttpClient client = server.getApplicationContext().createBean(HttpClient.class, server.getURL())) {
             Map<String, Object> asked = ask(client, "ada", "https://one.example", "1", Map.of());
             assertEquals("input_required", asked.get("resultType"));
@@ -70,20 +65,45 @@ class RequestStateUserTest {
         }
     }
 
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void aToolTakesTheContextOfTheExtractorByItsType(boolean reactive) {
+        try (EmbeddedServer server = server(reactive, "wrapper");
+             HttpClient client = server.getApplicationContext().createBean(HttpClient.class, server.getURL())) {
+            for (String user : Arrays.asList("ada", null)) {
+                String result = ask(client, "host", user, null, "1", Map.of()).toString();
+                assertTrue(result.contains("example.com"), result);
+            }
+        }
+    }
+
+    private static EmbeddedServer server(boolean reactive, String customContext) {
+        return ApplicationContext.run(EmbeddedServer.class, Map.of(
+            "spec.name", "RequestStateUserTest",
+            "custom-context", customContext,
+            "micronaut.server.port", -1,
+            "micronaut.mcp.server.reactive", reactive,
+            "micronaut.mcp.server.transport", "HTTP"));
+    }
+
     private static void assertInvalidState(HttpClient client, String user, String issuer, Map<String, Object> answer) {
         HttpClientResponseException e = assertThrows(HttpClientResponseException.class, () -> ask(client, user, issuer, "1", answer));
         String body = e.getResponse().getBody(String.class).orElseThrow();
         assertTrue(body.contains("-32602") && body.contains("requestState"), body);
     }
 
-    @SuppressWarnings("unchecked")
     private static Map<String, Object> ask(HttpClient client, String user, String issuer, String expiry, Map<String, Object> more) {
+        return ask(client, "confirm", user, issuer, expiry, more);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> ask(HttpClient client, String tool, String user, String issuer, String expiry, Map<String, Object> more) {
         Map<String, Object> params = new LinkedHashMap<>(more);
-        params.put("name", "confirm");
+        params.put("name", tool);
         params.put("_meta", Map.of("io.modelcontextprotocol/protocolVersion", VERSION,
             "io.modelcontextprotocol/clientCapabilities", Map.of("elicitation", Map.of())));
         MutableHttpRequest<?> request = HttpRequest.POST("/mcp", Map.of("jsonrpc", "2.0", "id", 1, "method", "tools/call", "params", params))
-            .header("MCP-Protocol-Version", VERSION).header("Mcp-Method", "tools/call").header("Mcp-Name", "confirm");
+            .header("MCP-Protocol-Version", VERSION).header("Mcp-Method", "tools/call").header("Mcp-Name", tool);
         if (user != null) {
             request.header("X-User", user).header("X-Expiry", expiry);
         }
@@ -176,20 +196,20 @@ class RequestStateUserTest {
     @Requires(property = "spec.name", value = "RequestStateUserTest")
     @Singleton
     static class Tools {
-        private final String customContext;
-
-        Tools(@Value("${custom-context}") String customContext) {
-            this.customContext = customContext;
-        }
-
         @Tool
         String confirm(McpRequestContext context) {
-            // The application still sees the context of its extractor
-            if (!customContext.equals("map")) {
-                assertInstanceOf(MicronautMcpTransportContext.class, context.transportContext());
-            }
             return context.elicit(McpSchema.ElicitFormRequest.builder("Sure?", Map.of("type", "object", "properties", Map.of(), "required", List.of())).build())
                 .action().name();
+        }
+    }
+
+    @Requires(property = "spec.name", value = "RequestStateUserTest")
+    @Requires(property = "custom-context", value = "wrapper")
+    @Singleton
+    static class ContextTools {
+        @Tool
+        String host(WrappingContext context) {
+            return context.host();
         }
     }
 }

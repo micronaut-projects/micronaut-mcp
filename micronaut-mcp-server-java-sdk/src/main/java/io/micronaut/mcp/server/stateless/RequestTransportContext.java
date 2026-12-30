@@ -17,19 +17,18 @@ package io.micronaut.mcp.server.stateless;
 
 import io.micronaut.core.annotation.Internal;
 import io.micronaut.http.HttpRequest;
-import io.micronaut.mcp.server.context.MicronautMcpTransportContext;
 import io.modelcontextprotocol.common.McpTransportContext;
 import io.modelcontextprotocol.modern.server.McpHeaders;
 import org.jspecify.annotations.Nullable;
 
 import java.security.Principal;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 
 /**
  * Adds to the transport context of a replaced extractor what the server itself needs from the request, so that it does
- * not depend on what the application puts in its context.
+ * not depend on what the application puts in its context. Primitives get the context of the extractor itself, which they
+ * may take by its type.
  */
 @Internal
 final class RequestTransportContext {
@@ -56,7 +55,7 @@ final class RequestTransportContext {
             return context;
         }
         Map<String, Object> values = Map.of(McpHeaders.TRANSPORT_CONTEXT_KEY, headers, USER_KEY, user);
-        return context instanceof MicronautMcpTransportContext micronaut ? new Overlay(micronaut, values) : context.putAll(values);
+        return context.putAll(values);
     }
 
     /**
@@ -66,49 +65,5 @@ final class RequestTransportContext {
     static @Nullable Principal user(McpTransportContext context) {
         Object user = context.get(USER_KEY) instanceof Optional<?> known ? known.orElse(null) : context.get(PRINCIPAL_KEY);
         return (Principal) user;
-    }
-
-    /**
-     * Keeps the type of the context, which primitives may rely on.
-     *
-     * @param delegate The context of the application
-     * @param values The values that take precedence
-     */
-    private record Overlay(MicronautMcpTransportContext delegate, Map<String, Object> values) implements MicronautMcpTransportContext {
-        @Override
-        public @Nullable Object get(String key) {
-            Object value = values.get(key);
-            return value != null ? value : delegate.get(key);
-        }
-
-        @Override
-        public @Nullable Locale locale() {
-            return delegate.locale();
-        }
-
-        @Override
-        public @Nullable String host() {
-            return delegate.host();
-        }
-
-        @Override
-        public @Nullable Principal principal() {
-            return delegate.principal();
-        }
-
-        @Override
-        public @Nullable String lastEventId() {
-            return delegate.lastEventId();
-        }
-
-        @Override
-        public @Nullable String sessionId() {
-            return delegate.sessionId();
-        }
-
-        @Override
-        public @Nullable String protocolVersion() {
-            return delegate.protocolVersion();
-        }
     }
 }

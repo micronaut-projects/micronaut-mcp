@@ -304,7 +304,8 @@ final class ModernProtocolHandler {
                     ? error(message, legacy(error.response().error()))
                     : HttpResponse.ok(legacy(((McpTransportResponse.Result) rsp).response()));
             })
-            .contextWrite(c -> c.put(McpTransportContext.KEY, context).put(PrimitivesFeature.ModernCall.class, new PrimitivesFeature.ModernCall(request, message)));
+            .contextWrite(c -> c.put(McpTransportContext.KEY, transportContext)
+                .put(PrimitivesFeature.ModernCall.class, new PrimitivesFeature.ModernCall(request, message, transportContext)));
     }
 
     /**

@@ -204,9 +204,9 @@ final class PrimitivesFeature implements McpFeature {
      */
     private Mono<Object> call(McpRequestContext ctx) {
         return Mono.deferContextual(context -> {
-            JSONRPCRequest request = context.get(ModernCall.class).message();
-            return handler.handleRequest(ctx.transportContext(), request)
-                .contextWrite(c -> c.put(McpTransportContext.KEY, ctx.transportContext()));
+            ModernCall modernCall = context.get(ModernCall.class);
+            return handler.handleRequest(modernCall.transportContext(), modernCall.message())
+                .contextWrite(c -> c.put(McpTransportContext.KEY, modernCall.transportContext()));
         }).map(response -> {
             if (response.error() != null) {
                 throw new McpException(error(ctx, response.error()));
@@ -257,8 +257,9 @@ final class PrimitivesFeature implements McpFeature {
      *
      * @param request The HTTP request
      * @param message The message as the handler of the earlier protocol versions takes it
+     * @param transportContext The transport context as the extractor made it
      */
-    record ModernCall(HttpRequest<?> request, JSONRPCRequest message) {
+    record ModernCall(HttpRequest<?> request, JSONRPCRequest message, McpTransportContext transportContext) {
     }
 
     /**
