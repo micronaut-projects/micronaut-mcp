@@ -43,7 +43,7 @@ class MicronautJsonSchemaValidatorSupplierTest {
     @Test
     void itDoesNotRetrieveOtherSchemas() throws IOException {
         AtomicInteger requests = new AtomicInteger();
-        HttpServer server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
+        HttpServer server = HttpServer.create(new InetSocketAddress(InetAddress.getByName("127.0.0.1"), 0), 0);
         server.createContext("/", exchange -> {
             requests.incrementAndGet();
             byte[] schema = "{\"type\": \"object\"}".getBytes(StandardCharsets.UTF_8);

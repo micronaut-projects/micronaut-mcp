@@ -70,7 +70,6 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -291,10 +290,7 @@ final class ModernProtocolHandler {
         }
         McpHeaders headers = McpHeaderDecoder.headers(headerAccessor(request.getHeaders()));
         request.setAttribute(McpHeaders.TRANSPORT_CONTEXT_KEY, headers);
-        McpTransportContext context = transportContext.get(McpHeaders.TRANSPORT_CONTEXT_KEY) == headers
-            ? transportContext
-            // The context of a replaced extractor
-            : transportContext.putAll(requestValues(request, headers));
+        McpTransportContext context = RequestTransportContext.of(request, transportContext, headers);
         JsonRpc.JSONRPCRequest modern = new JsonRpc.JSONRPCRequest(message.method(), message.id(),
             params != null && params.isObject() ? JsonTrees.toMap(params) : null);
         boolean listen = McpSchema.METHOD_SUBSCRIPTIONS_LISTEN.equals(message.method());
@@ -309,13 +305,6 @@ final class ModernProtocolHandler {
                     : HttpResponse.ok(legacy(((McpTransportResponse.Result) rsp).response()));
             })
             .contextWrite(c -> c.put(McpTransportContext.KEY, context).put(PrimitivesFeature.ModernCall.class, new PrimitivesFeature.ModernCall(request, message)));
-    }
-
-    private static Map<String, Object> requestValues(HttpRequest<?> request, McpHeaders headers) {
-        Map<String, Object> values = new HashMap<>();
-        values.put(McpHeaders.TRANSPORT_CONTEXT_KEY, headers);
-        request.getUserPrincipal().ifPresent(principal -> values.put(SignedRequestStateCodec.PRINCIPAL_KEY, principal));
-        return values;
     }
 
     /**

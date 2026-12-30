@@ -56,11 +56,6 @@ import java.util.Objects;
 @Requires(missingBeans = RequestStateCodec.class)
 @Internal
 final class SignedRequestStateCodec implements RequestStateCodec {
-    /**
-     * The key of the authenticated user in the transport context, the name of the request attribute Micronaut Security
-     * stores it in.
-     */
-    static final String PRINCIPAL_KEY = "micronaut.AUTHENTICATION";
     private static final boolean SECURITY_PRESENT = ClassUtils.isPresent("io.micronaut.security.authentication.Authentication", SignedRequestStateCodec.class.getClassLoader());
     // With the name, what tells users apart. Other attributes, such as the expiry, change with each token of a user
     private static final List<String> IDENTITY_ATTRIBUTES = List.of("iss", "sub", "azp", "client_id", "oauth2Provider");
@@ -135,7 +130,8 @@ final class SignedRequestStateCodec implements RequestStateCodec {
      */
     private static String binding(McpRequestContext ctx) {
         Map<String, @Nullable Object> binding = new LinkedHashMap<>();
-        binding.put("user", ctx.transportContext().get(PRINCIPAL_KEY) instanceof Principal principal ? identity(principal) : null);
+        Principal user = RequestTransportContext.user(ctx.transportContext());
+        binding.put("user", user != null ? identity(user) : null);
         binding.put("method", ctx.method());
         binding.put("name", ctx.primitiveName());
         return JsonTrees.digest(binding);

@@ -3,6 +3,7 @@ package io.micronaut.mcp.server.stateless;
 import io.micronaut.context.ApplicationContext;
 import io.micronaut.context.annotation.Replaces;
 import io.micronaut.context.annotation.Requires;
+import io.micronaut.context.annotation.Value;
 import io.micronaut.core.async.publisher.Publishers;
 import io.micronaut.core.type.Argument;
 import io.micronaut.http.HttpRequest;
@@ -11,6 +12,7 @@ import io.micronaut.http.client.HttpClient;
 import io.micronaut.http.client.exceptions.HttpClientResponseException;
 import io.micronaut.mcp.annotations.Tool;
 import io.micronaut.mcp.server.context.McpRequestContext;
+import io.micronaut.mcp.server.context.MicronautMcpTransportContext;
 import io.micronaut.runtime.server.EmbeddedServer;
 import io.micronaut.security.authentication.Authentication;
 import io.micronaut.security.filters.AuthenticationFetcher;
@@ -22,12 +24,15 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.reactivestreams.Publisher;
 
+import java.security.Principal;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -38,8 +43,8 @@ class RequestStateUserTest {
     private static final String VERSION = "2026-07-28";
 
     @ParameterizedTest
-    @CsvSource({"false,false", "false,true", "true,false", "true,true"})
-    void theStateBelongsToTheUser(boolean reactive, boolean customContext) {
+    @CsvSource({"false,none", "false,map", "false,wrapper", "true,none", "true,map", "true,wrapper"})
+    void theStateBelongsToTheUser(boolean reactive, String customContext) {
         try (EmbeddedServer server = ApplicationContext.run(EmbeddedServer.class, Map.of(
                 "spec.name", "RequestStateUserTest",
                 "custom-context", customContext,
@@ -55,6 +60,11 @@ class RequestStateUserTest {
             assertInvalidState(client, "ada", "https://two.example", answer);
             assertInvalidState(client, "ada", null, answer);
             assertInvalidState(client, null, null, answer);
+            // A state issued without a user is not for one
+            Map<String, Object> anonymous = new HashMap<>(answer);
+            anonymous.put("requestState", ask(client, null, null, "1", Map.of()).get("requestState"));
+            assertInvalidState(client, "ada", "https://one.example", anonymous);
+            assertTrue(ask(client, null, null, "1", anonymous).toString().contains("ACCEPT"));
             // With a new token
             assertTrue(ask(client, "ada", "https://one.example", "2", answer).toString().contains("ACCEPT"));
         }
@@ -90,7 +100,7 @@ class RequestStateUserTest {
         public Publisher<Authentication> fetchAuthentication(HttpRequest<?> request) {
             String user = request.getHeaders().get("X-User");
             if (user == null) {
-                return Publishers.just(Authentication.build("anonymous"));
+                return Publishers.empty();
             }
             Map<String, Object> attributes = new HashMap<>();
             attributes.put("exp", request.getHeaders().get("X-Expiry"));
@@ -102,7 +112,7 @@ class RequestStateUserTest {
     }
 
     @Requires(property = "spec.name", value = "RequestStateUserTest")
-    @Requires(property = "custom-context", value = "true")
+    @Requires(property = "custom-context", value = "map")
     @Replaces(McpTransportContextExtractor.class)
     @Singleton
     static class CustomExtractor implements McpTransportContextExtractor<HttpRequest<?>> {
@@ -112,11 +122,72 @@ class RequestStateUserTest {
         }
     }
 
+    /**
+     * Has the attributes of the request, but not its user.
+     */
+    @Requires(property = "spec.name", value = "RequestStateUserTest")
+    @Requires(property = "custom-context", value = "wrapper")
+    @Replaces(McpTransportContextExtractor.class)
+    @Singleton
+    static class WrappingExtractor implements McpTransportContextExtractor<HttpRequest<?>> {
+        @Override
+        public McpTransportContext extract(HttpRequest<?> request) {
+            return new WrappingContext(request);
+        }
+    }
+
+    record WrappingContext(HttpRequest<?> request) implements MicronautMcpTransportContext {
+        @Override
+        public Object get(String key) {
+            return key.equals("micronaut.AUTHENTICATION") ? null : request.getAttribute(key).orElse(null);
+        }
+
+        @Override
+        public Locale locale() {
+            return Locale.ROOT;
+        }
+
+        @Override
+        public String host() {
+            return "example.com";
+        }
+
+        @Override
+        public Principal principal() {
+            return () -> "shared";
+        }
+
+        @Override
+        public String lastEventId() {
+            return null;
+        }
+
+        @Override
+        public String sessionId() {
+            return null;
+        }
+
+        @Override
+        public String protocolVersion() {
+            return VERSION;
+        }
+    }
+
     @Requires(property = "spec.name", value = "RequestStateUserTest")
     @Singleton
     static class Tools {
+        private final String customContext;
+
+        Tools(@Value("${custom-context}") String customContext) {
+            this.customContext = customContext;
+        }
+
         @Tool
         String confirm(McpRequestContext context) {
+            // The application still sees the context of its extractor
+            if (!customContext.equals("map")) {
+                assertInstanceOf(MicronautMcpTransportContext.class, context.transportContext());
+            }
             return context.elicit(McpSchema.ElicitFormRequest.builder("Sure?", Map.of("type", "object", "properties", Map.of(), "required", List.of())).build())
                 .action().name();
         }
