@@ -129,26 +129,12 @@ abstract sealed class McpController permits McpReactiveController, McpBlockingCo
         }
         JsonNode params = body.get(KEY_PARAMS);
         if (modernProtocolHandler != null) {
-            String unsupportedVersion = ModernProtocolHandler.unsupportedVersion(request, params);
-            if (unsupportedVersion != null) {
-                return Mono.just(jsonRpcMessage instanceof McpSchema.JSONRPCRequest jsonrpcRequest
-                    ? modernProtocolHandler.unsupportedVersion(jsonrpcRequest, unsupportedVersion)
-                    : HttpResponse.badRequest());
+            Mono<HttpResponse<?>> modern = handleModern(modernProtocolHandler, request, jsonRpcMessage, body.get(KEY_METHOD).getStringValue(), params, streaming);
+            if (modern != null) {
+                return modern;
             }
         }
         McpTransportContext transportContext = contextExtractor.extract(request);
-        if (modernProtocolHandler != null && modernProtocolHandler.serves(request, body.get(KEY_METHOD).getStringValue(), params)) {
-            if (jsonRpcMessage instanceof McpSchema.JSONRPCRequest jsonrpcRequest) {
-                Supplier<Mono<HttpResponse<?>>> modern = () -> Mono.defer(() ->
-                        modernProtocolHandler.handle(request, jsonrpcRequest, params, transportContext, isBlocking(), this::onWorker))
-                    .onErrorResume(throwable -> internalErrorResponse(throwable, jsonrpcRequest));
-                return streaming
-                    ? stream(request, jsonrpcRequest, emitter -> ModernProtocolHandler.emitter(emitter, params), modern)
-                    : modern.get();
-            }
-            // The version has no notification that a server without connections could act on
-            return Mono.just(HttpResponse.accepted());
-        }
         if (jsonRpcMessage instanceof McpSchema.JSONRPCRequest jsonrpcRequest) {
             if (logging && McpSchema.METHOD_LOGGING_SET_LEVEL.equals(jsonrpcRequest.method())) {
                 // The SDK has no handler for it on stateless servers, which cannot remember a level between requests
@@ -160,6 +146,38 @@ abstract sealed class McpController permits McpReactiveController, McpBlockingCo
             return handleJsonRpcRequest(jsonrpcRequest, transportContext);
         }
         return handleJsonRpcNotification((McpSchema.JSONRPCNotification) jsonRpcMessage, transportContext);
+    }
+
+    /**
+     * @return The response to a message of the stateless protocol version, or to one that names an unsupported version, or
+     * {@code null} if the message belongs to the earlier versions
+     */
+    @SuppressWarnings("java:S3740")
+    private @Nullable Mono<HttpResponse<?>> handleModern(ModernProtocolHandler modernHandler,
+                                                         HttpRequest<?> request,
+                                                         McpSchema.JSONRPCMessage message,
+                                                         String method,
+                                                         @Nullable JsonNode params,
+                                                         boolean streaming) {
+        McpSchema.JSONRPCRequest jsonrpcRequest = message instanceof McpSchema.JSONRPCRequest r ? r : null;
+        String unsupportedVersion = ModernProtocolHandler.unsupportedVersion(request, params);
+        if (unsupportedVersion != null) {
+            return Mono.just(jsonrpcRequest != null ? modernHandler.unsupportedVersion(jsonrpcRequest, unsupportedVersion) : HttpResponse.badRequest());
+        }
+        if (!modernHandler.serves(request, method, params)) {
+            return null;
+        }
+        if (jsonrpcRequest == null) {
+            // The version has no notification that a server without connections could act on
+            return Mono.just(HttpResponse.accepted());
+        }
+        McpTransportContext transportContext = contextExtractor.extract(request);
+        Supplier<Mono<HttpResponse<?>>> modern = () -> Mono.defer(() ->
+                modernHandler.handle(request, jsonrpcRequest, params, transportContext, isBlocking(), this::onWorker))
+            .onErrorResume(throwable -> internalErrorResponse(throwable, jsonrpcRequest));
+        return streaming
+            ? stream(request, jsonrpcRequest, emitter -> ModernProtocolHandler.emitter(emitter, params), modern)
+            : modern.get();
     }
 
     /**

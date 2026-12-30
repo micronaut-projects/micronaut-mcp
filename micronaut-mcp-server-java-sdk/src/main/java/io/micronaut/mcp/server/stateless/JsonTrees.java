@@ -79,21 +79,22 @@ final class JsonTrees {
     }
 
     private static void update(MessageDigest digest, @Nullable Object value) {
-        if (value instanceof Map<?, ?> map) {
-            TreeMap<String, @Nullable Object> sorted = new TreeMap<>();
-            map.forEach((key, member) -> sorted.put(String.valueOf(key), member));
-            token(digest, 'o', String.valueOf(sorted.size()));
-            sorted.forEach((key, member) -> {
-                token(digest, 'k', key);
-                update(digest, member);
-            });
-        } else if (value instanceof List<?> list) {
-            token(digest, 'a', String.valueOf(list.size()));
-            list.forEach(element -> update(digest, element));
-        } else if (value instanceof String text) {
-            token(digest, 's', text);
-        } else {
-            token(digest, 'v', String.valueOf(value));
+        switch (value) {
+            case Map<?, ?> map -> {
+                TreeMap<String, @Nullable Object> sorted = new TreeMap<>();
+                map.forEach((key, member) -> sorted.put(String.valueOf(key), member));
+                token(digest, 'o', String.valueOf(sorted.size()));
+                sorted.forEach((key, member) -> {
+                    token(digest, 'k', key);
+                    update(digest, member);
+                });
+            }
+            case List<?> list -> {
+                token(digest, 'a', String.valueOf(list.size()));
+                list.forEach(element -> update(digest, element));
+            }
+            case String text -> token(digest, 's', text);
+            case null, default -> token(digest, 'v', String.valueOf(value));
         }
     }
 

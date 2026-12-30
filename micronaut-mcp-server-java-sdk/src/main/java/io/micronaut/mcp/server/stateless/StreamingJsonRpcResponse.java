@@ -144,6 +144,7 @@ final class StreamingJsonRpcResponse implements McpNotificationEmitter {
      * @param events The events
      * @return A response that sends them as they are published
      */
+    @SuppressWarnings("java:S1452")
     static HttpResponse<?> eventStream(Publisher<?> events) {
         return HttpResponse.ok(events)
             .contentType(MediaType.TEXT_EVENT_STREAM_TYPE)

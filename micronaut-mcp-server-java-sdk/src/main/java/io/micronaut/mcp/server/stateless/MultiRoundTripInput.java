@@ -90,7 +90,7 @@ final class MultiRoundTripInput implements McpInputRequester {
         JsonNode tree;
         try {
             tree = jsonMapper.readValue(state, JsonNode.class);
-        } catch (IOException e) {
+        } catch (IOException _) {
             // The signature was valid, so another version of the server wrote it
             throw invalidState();
         }
@@ -163,7 +163,7 @@ final class MultiRoundTripInput implements McpInputRequester {
         }
         try {
             return mcpJsonMapper.convertValue(jsonMapper.writeValueToTree(answer), type);
-        } catch (IOException | RuntimeException e) {
+        } catch (IOException | RuntimeException _) {
             // The message of the mapper describes the answer, so it is not sent
             throw McpError.builder(McpSchema.ErrorCodes.INVALID_PARAMS).message("Malformed inputResponses['" + key + "']").build();
         }

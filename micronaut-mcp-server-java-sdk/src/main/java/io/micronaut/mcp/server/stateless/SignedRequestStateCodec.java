@@ -29,14 +29,16 @@ import io.modelcontextprotocol.modern.server.McpRequestContext;
 import io.modelcontextprotocol.modern.server.RequestStateCodec;
 import org.jspecify.annotations.Nullable;
 
+import javax.crypto.KeyGenerator;
 import javax.crypto.Mac;
+import javax.crypto.SecretKey;
 import javax.crypto.spec.SecretKeySpec;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.security.Principal;
-import java.security.SecureRandom;
 import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -66,26 +68,30 @@ final class SignedRequestStateCodec implements RequestStateCodec {
     private static final String BINDING = "b";
 
     private final JsonMapper jsonMapper;
-    private final SecretKeySpec key;
+    private final SecretKey key;
     private final long ttlMillis;
 
     SignedRequestStateCodec(JsonMapper jsonMapper, ModernProtocolConfiguration configuration) {
         this.jsonMapper = jsonMapper;
-        this.key = new SecretKeySpec(key(configuration.getRequestStateSecret()), ALGORITHM);
+        this.key = key(configuration.getRequestStateSecret());
         this.ttlMillis = configuration.getRequestStateTtl().toMillis();
     }
 
-    private static byte[] key(@Nullable String secret) {
+    private static SecretKey key(@Nullable String secret) {
         if (secret == null) {
-            byte[] random = new byte[MIN_KEY_LENGTH];
-            new SecureRandom().nextBytes(random);
-            return random;
+            try {
+                KeyGenerator generator = KeyGenerator.getInstance(ALGORITHM);
+                generator.init(MIN_KEY_LENGTH * Byte.SIZE);
+                return generator.generateKey();
+            } catch (NoSuchAlgorithmException e) {
+                throw new IllegalStateException(e);
+            }
         }
         byte[] bytes = secret.getBytes(StandardCharsets.UTF_8);
         if (bytes.length < MIN_KEY_LENGTH) {
             throw new ConfigurationException(ModernProtocolConfiguration.PREFIX + ".request-state-secret must have at least " + MIN_KEY_LENGTH + " bytes");
         }
-        return bytes;
+        return new SecretKeySpec(bytes, ALGORITHM);
     }
 
     @Override
@@ -120,7 +126,7 @@ final class SignedRequestStateCodec implements RequestStateCodec {
                 return null;
             }
             return (String) fields.get(STATE);
-        } catch (IOException | IllegalArgumentException e) {
+        } catch (IOException | IllegalArgumentException _) {
             return null;
         }
     }

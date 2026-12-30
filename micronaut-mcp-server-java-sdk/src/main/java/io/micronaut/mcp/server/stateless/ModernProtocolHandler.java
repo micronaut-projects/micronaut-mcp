@@ -73,6 +73,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 import java.util.function.UnaryOperator;
 
@@ -109,7 +110,7 @@ final class ModernProtocolHandler {
     private final @Nullable SubscriptionRestriction subscriptionRestriction;
     private final List<String> legacyVersions;
     private final List<String> supportedVersions;
-    private volatile @Nullable McpServer server;
+    private final AtomicReference<@Nullable McpServer> server = new AtomicReference<>();
 
     @SuppressWarnings({"java:S107", "ParameterNumber"})
     ModernProtocolHandler(McpStatelessServerHandler handler,
@@ -157,13 +158,13 @@ final class ModernProtocolHandler {
 
     // The server is created with the first request, once the context has started the server of the earlier versions
     private McpServer server() {
-        McpServer current = server;
+        McpServer current = server.get();
         if (current == null) {
-            synchronized (this) {
-                current = server;
+            synchronized (server) {
+                current = server.get();
                 if (current == null) {
                     current = createServer();
-                    server = current;
+                    server.set(current);
                 }
             }
         }
@@ -195,7 +196,7 @@ final class ModernProtocolHandler {
 
     @PreDestroy
     void close() {
-        McpServer current = server;
+        McpServer current = server.get();
         if (current != null) {
             current.closeGracefully();
         }
@@ -236,6 +237,7 @@ final class ModernProtocolHandler {
      * @param version The version it asks for
      * @return The error that tells the client which versions it can use
      */
+    @SuppressWarnings("java:S1452")
     HttpResponse<?> unsupportedVersion(JSONRPCRequest message, String version) {
         return error(message, new JSONRPCResponse.JSONRPCError(ErrorCodes.UNSUPPORTED_PROTOCOL_VERSION, "Unsupported protocol version",
             Map.of("supported", supportedVersions, "requested", version)));

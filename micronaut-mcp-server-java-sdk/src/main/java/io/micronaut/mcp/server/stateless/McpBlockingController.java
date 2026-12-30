@@ -61,6 +61,7 @@ final class McpBlockingController extends McpController {
     private final McpStreamingPolicy streamingPolicy;
     private final Scheduler blockingScheduler;
 
+    @SuppressWarnings("java:S107")
     McpBlockingController(McpStatelessServerHandler mcpHandler,
                           McpTransportContextExtractor<HttpRequest<?>> contextExtractor,
                           JsonMapper jsonMapper,

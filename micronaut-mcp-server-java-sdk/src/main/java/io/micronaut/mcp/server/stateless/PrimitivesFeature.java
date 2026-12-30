@@ -274,10 +274,10 @@ final class PrimitivesFeature implements McpFeature {
      * The tools as the SDK needs them to check the headers of a call.
      */
     private final class CalledTools implements McpAsyncToolRepository {
-        private final Supplier<Flux<Tool>> tools;
+        private final Supplier<Flux<Tool>> available;
 
-        CalledTools(Supplier<Flux<Tool>> tools) {
-            this.tools = tools;
+        CalledTools(Supplier<Flux<Tool>> available) {
+            this.available = available;
         }
 
         @Override
@@ -287,7 +287,7 @@ final class PrimitivesFeature implements McpFeature {
 
         @Override
         public Mono<McpAsyncTool> find(McpRequestContext ctx, String name) {
-            return tools.get()
+            return available.get()
                 .filter(tool -> tool.name().equals(name))
                 .next()
                 .map(tool -> McpAsyncTool.of(McpSchema.Tool.builder(name, tool.inputSchema()).build(),
