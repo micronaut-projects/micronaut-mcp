@@ -359,7 +359,7 @@ class TransportSecurityTest {
                 + "micronaut.mcp.server.transport-security.allowed-origins and is not a loopback origin",
             "Rejected request to /mcp: 2 Origin headers",
             "Rejected request to /mcp: MCP-Protocol-Version '1999-01-01' is not supported (supported: "
-                + "[2025-03-26, 2025-06-18, 2025-11-25])",
+                + "[2026-07-28, 2025-11-25, 2025-06-18, 2025-03-26])",
             "Rejected request to /mcp: 2 MCP-Protocol-Version headers"),
             appender.list.stream().map(ILoggingEvent::getFormattedMessage).toList());
     }

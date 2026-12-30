@@ -1,0 +1,82 @@
+The HTTP transport serves protocol version https://modelcontextprotocol.io/specification/2026-07-28/basic/versioning[2026-07-28] on the same endpoint as the earlier versions. Each request selects its version, so clients of every version can use the server at the same time, and your tools, prompts, resources and completions need no change.
+
+In version 2026-07-28 there is no `initialize`. Each request carries its protocol version and the capabilities of the client in `_meta`, and a client can learn what the server supports with `server/discover`. The server also:
+
+- checks that the `MCP-Protocol-Version`, `Mcp-Method` and `Mcp-Name` headers, by which a proxy may route or authorize a request, match the body, and answers a request that does not with `400 Bad Request` and the error `-32020`. The same goes for the `Mcp-Param-{Name}` header of a tool argument whose input schema has an `x-mcp-header` keyword.
+- answers a request for a version it does not support with the error `-32022`, which lists the versions it supports.
+- answers a request for an unknown method with `404 Not Found`, and one for an unknown resource with the error `-32602`.
+
+The STDIO transport does not serve this version.
+
+[configuration]
+----
+micronaut:
+  mcp:
+    server:
+      modern-protocol:
+        request-state-secret: ${MCP_REQUEST_STATE_SECRET}
+        cache-ttl: 5m
+----
+
+include::{includedir}configurationProperties/io.micronaut.mcp.conf.server.ModernProtocolConfigurationProperties.adoc[]
+
+Set `enabled` to `false` to serve only the earlier versions. The properties are read at startup.
+
+=== Elicitation and sampling
+
+Over HTTP, `elicit` and `sample` of <<requestContext,McpRequestContext>> work for clients of this version, in tools, prompts and resources. The server cannot send a request to the client, so it answers the request with the question, and the client sends the request again with the answer. *Your method therefore runs again from the start for each question*, and `elicit` returns the answer the client gave:
+
+[source,java]
+----
+@Tool
+String book(String city, McpRequestContext context) {
+    McpSchema.ElicitResult answer = context.elicit(...); // <1>
+    if (answer.action() != McpSchema.ElicitResult.Action.ACCEPT) {
+        return "Not booked";
+    }
+    return bookings.create(city, answer.content()); // <2>
+}
+----
+<1> The first run ends here. The second run gets the answer.
+<2> Only runs once the user answered.
+
+Follow these rules in a method that asks for input:
+
+- Do the work that has side effects after the last question, since the code before a question runs again.
+- Ask the same questions, with the same text, in the same order in each run. An answer is only used for the question it was given to, so a question whose text changes, for example because it contains the time, is asked forever.
+- Do not catch the exception that ends the run. If you do, the client is still asked and the result of the method is dropped.
+
+`elicit` and `sample` throw an `UnsupportedOperationException` if the client did not declare that it supports them.
+
+The server keeps nothing between the runs: the earlier answers travel with the client, in a state the server signs. The state is only accepted from the same user, for the same method, primitive and arguments, until `request-state-ttl` is over. The client can read it.
+
+IMPORTANT: When the server has several instances, any of them may receive the answer, so configure the same `request-state-secret` for all, for example with the output of `openssl rand -base64 32`. By default each instance generates its own when it starts.
+
+The signature does not make the state single use: a client can send the same answer twice, as it can send any request twice. To sign or store the state another way, declare a bean of the SDK type `io.modelcontextprotocol.modern.server.RequestStateCodec`.
+
+=== Log messages
+
+The server only sends the messages of `McpRequestContext.log` that the client asks for: a request names the lowest level it wants in `_meta`, and a request that names none gets no log messages.
+
+=== Notifications of changes
+
+Clients can subscribe to changes with `subscriptions/listen` when the application has a bean of the SDK type `McpChangePublisher`. The SDK class `io.modelcontextprotocol.modern.server.feature.McpChangeFeed` is one, to which you publish the changes:
+
+[source,java]
+----
+@Singleton
+McpChangeFeed changeFeed() {
+    return new McpChangeFeed();
+}
+
+// where the tools change
+changeFeed.broadcast(new ServerChange.ToolsListChanged());
+----
+
+Broadcast a change yourself after you <<dynamicPrimitives,add or remove a primitive at runtime>>. A feed reaches the clients connected to its own instance. To send updates of single resources with `ServerChange.ResourceUpdated`, also set `micronaut.mcp.server.resources.subscribe` to `true`. Declare a bean of type `SubscriptionRestriction` to limit what a user may subscribe to.
+
+A comment is sent on each open stream every `keep-alive-interval`, which must be shorter than the idle timeouts on the path.
+
+=== Extensions
+
+Beans of the SDK type `io.modelcontextprotocol.modern.server.McpFeature` add methods and advertise extensions to clients of this version. The types of their results must be serializable with Micronaut Serialization or Jackson, whichever the application uses.

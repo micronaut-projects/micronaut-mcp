@@ -31,6 +31,8 @@ import io.modelcontextprotocol.spec.McpSchema;
 @SerdeImport(McpSchema.Icon.class)
 @SerdeImport(McpSchema.CompleteReference.class)
 @SerdeImport(McpSchema.TextContent.class)
+@SerdeImport(McpSchema.ElicitFormRequest.class)
+@SerdeImport(McpSchema.ElicitUrlRequest.class)
 @Internal
 final class McpSchemaSerdeImports {
     private McpSchemaSerdeImports() {

@@ -39,6 +39,7 @@ import io.micronaut.inject.ExecutableMethod;
 import io.micronaut.inject.qualifiers.Qualifiers;
 import io.micronaut.mcp.server.context.BlockingMcpRequestContext;
 import io.micronaut.mcp.server.context.DefaultMcpRequestContext;
+import io.micronaut.mcp.server.context.InputRequiredException;
 import io.micronaut.mcp.server.context.McpRequestContext;
 import io.micronaut.mcp.server.exceptions.McpErrorExceptionMapper;
 import io.micronaut.mcp.server.observability.McpServerObserver;
@@ -272,9 +273,14 @@ abstract sealed class AbstractMcpMethodRegistry<S, A, T, U> implements McpPrimit
 
     /**
      * The error type of a failure: the JSON-RPC error code of a protocol error, as the semantic conventions for MCP
-     * suggest, {@link McpServerObserver#OTHER_ERROR} for a code outside the reserved range, or the exception class name.
+     * suggest, {@link McpServerObserver#OTHER_ERROR} for a code outside the reserved range, or the exception class name. {@code null} for an
+     * operation that ends to ask the client for input, which is not a failure.
      */
-    private static String errorTypeOf(Throwable error) {
+    private static @Nullable String errorTypeOf(Throwable error) {
+        if (error instanceof InputRequiredException) {
+            // The client is asked for input, and the operation runs again with it
+            return null;
+        }
         if (error instanceof McpError mcpError && mcpError.getJsonRpcError() != null) {
             int code = mcpError.getJsonRpcError().code();
             // A code outside the reserved range is defined by the application and may come from a remote peer

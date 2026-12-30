@@ -20,6 +20,7 @@ import io.micronaut.core.util.LocaleResolver;
 import io.micronaut.http.HttpHeaders;
 import io.micronaut.http.HttpRequest;
 import io.micronaut.http.server.util.HttpHostResolver;
+import io.modelcontextprotocol.modern.server.McpHeaders;
 import io.modelcontextprotocol.spec.ProtocolVersions;
 import org.jspecify.annotations.Nullable;
 
@@ -71,7 +72,8 @@ final class HttpRequestMcpTransportContext implements MicronautMcpTransportConte
             case HttpHeaders.HOST -> host();
             case HttpHeaders.ACCEPT_LANGUAGE -> locale();
             case PRINCIPAL_KEY -> principal();
-            default -> null;
+            // The headers that mirror the body, which the controller decodes for the protocol versions that have them
+            default -> McpHeaders.TRANSPORT_CONTEXT_KEY.equals(key) ? request.getAttribute(key).orElse(null) : null;
         };
     }
 
@@ -80,6 +82,13 @@ final class HttpRequestMcpTransportContext implements MicronautMcpTransportConte
      */
     @Nullable McpNotificationEmitter emitter() {
         return request.getAttribute(McpNotificationEmitter.ATTRIBUTE, McpNotificationEmitter.class).orElse(null);
+    }
+
+    /**
+     * @return What asks the client of the request for input, when its protocol version allows it
+     */
+    @Nullable McpInputRequester inputRequester() {
+        return request.getAttribute(McpInputRequester.ATTRIBUTE, McpInputRequester.class).orElse(null);
     }
 
     @Override

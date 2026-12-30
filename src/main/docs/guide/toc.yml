@@ -16,6 +16,7 @@ server:
     primitivesClassesPerServerType: Primitive types per Transport
     serverCapabilities: Server Capabilities
   stdio: STDIO Transport
+  statelessProtocol: Protocol Version 2026-07-28
   testingYourMcpServer: Testing your MCP Server
   developmentMode: Development Mode
   context: MCP Transport Context

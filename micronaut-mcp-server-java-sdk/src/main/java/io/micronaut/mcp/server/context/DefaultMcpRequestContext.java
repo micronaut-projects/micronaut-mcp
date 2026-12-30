@@ -43,6 +43,7 @@ public final class DefaultMcpRequestContext implements McpRequestContext {
     private final @Nullable McpSyncServerExchange syncExchange;
     private final @Nullable McpAsyncServerExchange asyncExchange;
     private final @Nullable McpNotificationEmitter emitter;
+    private final @Nullable McpInputRequester inputRequester;
     private final @Nullable Object progressToken;
     private final @Nullable Thread receivingThread;
 
@@ -50,12 +51,14 @@ public final class DefaultMcpRequestContext implements McpRequestContext {
                                      @Nullable McpSyncServerExchange syncExchange,
                                      @Nullable McpAsyncServerExchange asyncExchange,
                                      @Nullable McpNotificationEmitter emitter,
+                                     @Nullable McpInputRequester inputRequester,
                                      @Nullable Object progressToken,
                                      @Nullable Thread receivingThread) {
         this.transportContext = transportContext;
         this.syncExchange = syncExchange;
         this.asyncExchange = asyncExchange;
         this.emitter = emitter;
+        this.inputRequester = inputRequester;
         this.progressToken = progressToken;
         this.receivingThread = receivingThread;
     }
@@ -69,15 +72,23 @@ public final class DefaultMcpRequestContext implements McpRequestContext {
     public static McpRequestContext of(@Nullable Object context, @Nullable Object request, boolean onReceivingThread) {
         Object progressToken = progressToken(request);
         if (context instanceof McpSyncServerExchange exchange) {
-            return new DefaultMcpRequestContext(exchange.transportContext(), exchange, null, null, progressToken, null);
+            return new DefaultMcpRequestContext(exchange.transportContext(), exchange, null, null, null, progressToken, null);
         }
         if (context instanceof McpAsyncServerExchange exchange) {
-            return new DefaultMcpRequestContext(exchange.transportContext(), null, exchange, null, progressToken,
+            return new DefaultMcpRequestContext(exchange.transportContext(), null, exchange, null, null, progressToken,
                 onReceivingThread ? Thread.currentThread() : null);
         }
         McpTransportContext transportContext = context instanceof McpTransportContext c ? c : McpTransportContext.EMPTY;
-        McpNotificationEmitter emitter = transportContext instanceof HttpRequestMcpTransportContext http ? http.emitter() : currentEmitter();
-        return new DefaultMcpRequestContext(transportContext, null, null, emitter, progressToken, null);
+        McpNotificationEmitter emitter;
+        McpInputRequester inputRequester;
+        if (transportContext instanceof HttpRequestMcpTransportContext http) {
+            emitter = http.emitter();
+            inputRequester = http.inputRequester();
+        } else {
+            emitter = currentAttribute(McpNotificationEmitter.ATTRIBUTE, McpNotificationEmitter.class);
+            inputRequester = currentAttribute(McpInputRequester.ATTRIBUTE, McpInputRequester.class);
+        }
+        return new DefaultMcpRequestContext(transportContext, null, null, emitter, inputRequester, progressToken, null);
     }
 
     /**
@@ -97,12 +108,12 @@ public final class DefaultMcpRequestContext implements McpRequestContext {
     }
 
     /**
-     * @return The emitter of the HTTP request in scope, for a transport context that does not carry the request, such as
+     * @return An attribute of the HTTP request in scope, for a transport context that does not carry the request, such as
      * one from a replaced {@link io.modelcontextprotocol.server.McpTransportContextExtractor}
      */
-    private static @Nullable McpNotificationEmitter currentEmitter() {
+    private static <T> @Nullable T currentAttribute(String name, Class<T> type) {
         return ServerRequestContext.currentRequest()
-            .flatMap(request -> request.getAttribute(McpNotificationEmitter.ATTRIBUTE, McpNotificationEmitter.class))
+            .flatMap(request -> request.getAttribute(name, type))
             .orElse(null);
     }
 
@@ -174,6 +185,9 @@ public final class DefaultMcpRequestContext implements McpRequestContext {
             checkMayWait(ELICITATION);
             return asyncExchange.createElicitation(request).block();
         }
+        if (inputRequester != null) {
+            return inputRequester.elicit(request);
+        }
         throw unsupported(ELICITATION);
     }
 
@@ -185,6 +199,9 @@ public final class DefaultMcpRequestContext implements McpRequestContext {
         if (asyncExchange != null) {
             checkMayWait(SAMPLING);
             return asyncExchange.createMessage(request).block();
+        }
+        if (inputRequester != null) {
+            return inputRequester.sample(request);
         }
         throw unsupported(SAMPLING);
     }

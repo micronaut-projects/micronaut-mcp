@@ -31,11 +31,13 @@ import io.micronaut.mcp.conf.server.McpServerConfiguration;
 import io.micronaut.mcp.server.context.BlockingMcpRequestContext;
 import io.micronaut.scheduling.TaskExecutors;
 import io.modelcontextprotocol.json.McpJsonMapper;
+import io.modelcontextprotocol.modern.JsonRpc;
 import io.modelcontextprotocol.server.McpStatelessServerHandler;
 import io.modelcontextprotocol.server.McpTransportContextExtractor;
 import io.modelcontextprotocol.spec.McpSchema;
 import jakarta.inject.Named;
 import org.jspecify.annotations.Nullable;
+import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 import reactor.core.scheduler.Scheduler;
 import reactor.core.scheduler.Schedulers;
@@ -65,8 +67,9 @@ final class McpBlockingController extends McpController {
                           McpJsonMapper mcpJsonMapper,
                           McpSchema.ServerCapabilities capabilities,
                           McpStreamingPolicy streamingPolicy,
+                          @Nullable ModernProtocolHandler modernProtocolHandler,
                           @Named(TaskExecutors.BLOCKING) ExecutorService blockingExecutor) {
-        super(mcpHandler, contextExtractor, jsonMapper, mcpJsonMapper, capabilities);
+        super(mcpHandler, contextExtractor, jsonMapper, mcpJsonMapper, capabilities, modernProtocolHandler);
         this.streamingPolicy = streamingPolicy;
         // The propagated context of the request, with the request itself, follows the hop to another blocking thread
         this.blockingScheduler = Schedulers.fromExecutor(task -> blockingExecutor.execute(PropagatedContext.wrapCurrent(task)));
@@ -85,5 +88,15 @@ final class McpBlockingController extends McpController {
         });
         // The route returns at once, so the first notification can be written while the worker continues
         return result.subscribeOn(blockingScheduler);
+    }
+
+    @Override
+    boolean isBlocking() {
+        return true;
+    }
+
+    @Override
+    Flux<JsonRpc.JSONRPCMessage> onWorker(Flux<JsonRpc.JSONRPCMessage> messages) {
+        return messages.subscribeOn(blockingScheduler);
     }
 }

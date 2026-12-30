@@ -115,10 +115,14 @@ public interface McpRequestContext {
     boolean isClientDisconnected();
 
     /**
-     * Asks the user for information through the client. Only the STDIO transport can send requests to the client.
-     * The method waits for the answer, so on a reactive server, which invokes a method without an executor on the thread
+     * Asks the user for information through the client. Over the STDIO transport the
+     * method waits for the answer. Over the HTTP transport it works for clients of protocol version 2026-07-28: the method
+     * that calls it ends with an exception, which it must not catch, and runs again from the start once the client sent the
+     * answer, so do work with side effects after the last question.
+     *
+     * <p>Over STDIO, on a reactive server, which invokes a method without an executor on the thread
      * that reads the messages of the client, it must run on a blocking executor, for example with
-     * {@code @ExecuteOn(TaskExecutors.BLOCKING)}; otherwise it fails with an {@link IllegalStateException}.
+     * {@code @ExecuteOn(TaskExecutors.BLOCKING)}; otherwise it fails with an {@link IllegalStateException}.</p>
      *
      * <pre>
      * &#64;Tool
@@ -134,21 +138,27 @@ public interface McpRequestContext {
      *
      * @param request The elicitation request
      * @return The user's answer
-     * @throws UnsupportedOperationException over the stateless HTTP transport
+     * @throws UnsupportedOperationException over the HTTP transport, if the client uses an earlier protocol version or does
+     * not support it
      * @throws IllegalStateException on a reactive server, in a method without an executor
      * @see <a href="https://modelcontextprotocol.io/specification/2025-11-25/client/elicitation">Elicitation</a>
      */
     McpSchema.ElicitResult elicit(McpSchema.ElicitRequest request);
 
     /**
-     * Asks the client to sample a language model. Only the STDIO transport can send requests to the client.
-     * The method waits for the answer, so on a reactive server, which invokes a method without an executor on the thread
+     * Asks the client to sample a language model. Over the STDIO transport the
+     * method waits for the answer. Over the HTTP transport it works for clients of protocol version 2026-07-28: the method
+     * that calls it ends with an exception, which it must not catch, and runs again from the start once the client sent the
+     * answer, so do work with side effects after the last question.
+     *
+     * <p>Over STDIO, on a reactive server, which invokes a method without an executor on the thread
      * that reads the messages of the client, it must run on a blocking executor, for example with
-     * {@code @ExecuteOn(TaskExecutors.BLOCKING)}; otherwise it fails with an {@link IllegalStateException}.
+     * {@code @ExecuteOn(TaskExecutors.BLOCKING)}; otherwise it fails with an {@link IllegalStateException}.</p>
      *
      * @param request The sampling request
      * @return The model's answer
-     * @throws UnsupportedOperationException over the stateless HTTP transport
+     * @throws UnsupportedOperationException over the HTTP transport, if the client uses an earlier protocol version or does
+     * not support it
      * @throws IllegalStateException on a reactive server, in a method without an executor
      * @see <a href="https://modelcontextprotocol.io/specification/2025-11-25/client/sampling">Sampling</a>
      */
