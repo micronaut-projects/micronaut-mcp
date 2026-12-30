@@ -46,4 +46,6 @@ micronaut:
             - WWW-Authenticate
 ----
 
+Also list the `Mcp-Param-{Name}` header of each tool argument whose input schema has an `x-mcp-header` keyword, for example `Mcp-Param-Region`. The browser otherwise blocks the calls of that tool.
+
 Allow the same browser origin to fetch the protected resource metadata URL advertised in the challenge.

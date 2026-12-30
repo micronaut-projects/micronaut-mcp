@@ -27,18 +27,23 @@ import java.util.Map;
 /**
  * The JSON mapper of the SDK server for protocol version 2026-07-28. It converts the two types on the path of every tool
  * call, which already hold their JSON members, without a round trip through JSON, and leaves the rest to the mapper of
- * the application.
+ * the application. It also adds and reads what the types of the SDK cannot express or be read from.
  *
  * @param delegate The mapper of the application
+ * @param logging Whether the server sends the log messages a request asks for
  */
 @Internal
-record ModernJsonMapper(McpJsonMapper delegate) implements McpJsonMapper {
+record ModernJsonMapper(McpJsonMapper delegate, boolean logging) implements McpJsonMapper {
 
     @Override
     @SuppressWarnings("unchecked")
     public <T> T convertValue(Object fromValue, Class<T> type) {
         if (type == McpSchema.CallToolRequest.class && fromValue instanceof Map<?, ?> params) {
             return (T) callToolRequest(params);
+        }
+        if (type == McpSchema.CompleteRequest.class && fromValue instanceof Map<?, ?> params
+            && params.get("ref") instanceof Map<?, ?> ref && McpSchema.ResourceReference.TYPE.equals(ref.get("type"))) {
+            return (T) completeResourceRequest(params, ref);
         }
         return delegate.convertValue(fromValue, type);
     }
@@ -50,7 +55,19 @@ record ModernJsonMapper(McpJsonMapper delegate) implements McpJsonMapper {
             // The SDK only converts a result to a Map
             return (T) result.fields();
         }
+        if (logging && fromValue instanceof McpSchema.DiscoverResult result) {
+            return delegate.convertValue(withLogging(result), type);
+        }
         return delegate.convertValue(fromValue, type);
+    }
+
+    // The builder of the SDK has no way to advertise the capability
+    private static McpSchema.DiscoverResult withLogging(McpSchema.DiscoverResult result) {
+        McpSchema.ServerCapabilities capabilities = result.capabilities();
+        return new McpSchema.DiscoverResult(result.supportedVersions(),
+            new McpSchema.ServerCapabilities(capabilities.experimental(), new McpSchema.ServerCapabilities.Logging(), capabilities.completions(),
+                capabilities.prompts(), capabilities.resources(), capabilities.tools(), capabilities.extensions()),
+            result.instructions(), result.ttlMs(), result.cacheScope(), result.resultType(), result.meta());
     }
 
     private static McpSchema.CallToolRequest callToolRequest(Map<?, ?> params) {
@@ -58,6 +75,18 @@ record ModernJsonMapper(McpJsonMapper delegate) implements McpJsonMapper {
             throw new IllegalArgumentException("The name of the tool must be a string");
         }
         return new McpSchema.CallToolRequest(name, object(params, "arguments"), null, null, object(params, "_meta"));
+    }
+
+    // The introspection of ResourceReference calls its JSON creator, which is not public, as a constructor, and fails
+    private McpSchema.CompleteRequest completeResourceRequest(Map<?, ?> params, Map<?, ?> ref) {
+        if (!(ref.get("uri") instanceof String uri)) {
+            throw new IllegalArgumentException("The uri of the reference must be a string");
+        }
+        Map<String, Object> context = object(params, "context");
+        return new McpSchema.CompleteRequest(new McpSchema.ResourceReference(uri),
+            delegate.convertValue(params.get("argument"), McpSchema.CompleteRequest.CompleteArgument.class),
+            object(params, "_meta"),
+            context != null ? delegate.convertValue(context, McpSchema.CompleteRequest.CompleteContext.class) : null);
     }
 
     @SuppressWarnings("unchecked")

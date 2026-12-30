@@ -16,6 +16,7 @@ import io.micronaut.json.JsonMapper;
 import io.micronaut.mcp.annotations.Prompt;
 import io.micronaut.mcp.annotations.PromptCompletion;
 import io.micronaut.mcp.annotations.Resource;
+import io.micronaut.mcp.annotations.ResourceTemplate;
 import io.micronaut.mcp.annotations.Tool;
 import io.micronaut.mcp.server.context.McpRequestContext;
 import io.micronaut.runtime.server.EmbeddedServer;
@@ -90,6 +91,8 @@ abstract class AbstractModernProtocolTest {
         assertNotNull(capabilities.get("prompts"));
         assertNotNull(capabilities.get("resources"));
         assertNotNull(capabilities.get("completions"));
+        // The primitives with a request context send log messages
+        assertEquals(Map.of(), capabilities.get("logging"));
         assertEquals("modern-test", map(map(reply.result().get("_meta")).get(META + "serverInfo")).get("name"));
     }
 
@@ -165,6 +168,24 @@ abstract class AbstractModernProtocolTest {
         assertEquals(-32020, exchange(request("tools/call", params, VERSION, "tools/call", "add").header("Mcp-Name", "add")).code());
         Reply encoded = exchange(request("tools/call", params, VERSION, "tools/call", "=?base64?YWRk?="));
         assertEquals("3.0", text(encoded));
+    }
+
+    @Test
+    void anUnsupportedVersionInTheHeaderIsNotServedByTheVersionInTheMetadata() {
+        for (String metadata : List.of("2025-11-25", VERSION)) {
+            Map<String, Object> params = Map.of("_meta", Map.of(META + "protocolVersion", metadata, META + "clientCapabilities", Map.of()));
+            Reply reply = exchange(request("tools/list", params, "1999-01-01", "tools/list", null));
+            assertEquals(HttpStatus.BAD_REQUEST, reply.status(), reply.body());
+            assertEquals(-32020, reply.code());
+        }
+    }
+
+    @Test
+    void theMetadataOfACompletionIsKept() {
+        Map<String, Object> meta = map(call("completion/complete", Map.of("ref", Map.of("type", "ref/resource", "uri", "test://items/{id}"),
+            "argument", Map.of("name", "id", "value", "4"))).result().get("_meta"));
+        assertEquals("kept", meta.get("com.example/key"));
+        assertEquals("modern-test", map(meta.get(META + "serverInfo")).get("name"));
     }
 
     @Test
@@ -497,6 +518,11 @@ abstract class AbstractModernProtocolTest {
             return context.elicit(CONFIRM).action().name();
         }
 
+        @ResourceTemplate(uriTemplate = "test://items/{id}", name = "items")
+        String item(String id) {
+            return id;
+        }
+
         @Resource(uri = "test://gone", name = "gone")
         String gone() {
             throw McpError.builder(McpSchema.ErrorCodes.RESOURCE_NOT_FOUND).message("gone").build();
@@ -532,6 +558,10 @@ abstract class AbstractModernProtocolTest {
                 }
             };
         }
+    }
+
+    static McpSchema.CompleteResult completionWithMetadata() {
+        return new McpSchema.CompleteResult(new McpSchema.CompleteResult.CompleteCompletion(List.of("42"), 1, false), Map.of("com.example/key", "kept"));
     }
 
     static McpSchema.Tool regionalTool() {

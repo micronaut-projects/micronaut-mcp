@@ -15,6 +15,7 @@ dependencies {
     annotationProcessor(mnJsonSchema.micronaut.json.schema.processor)
     implementation(mnJsonSchema.micronaut.json.schema.annotations)
     implementation(mnJsonSchema.micronaut.json.schema.validation)
+    compileOnly(mnSecurity.micronaut.security)
     testImplementation(mnSecurity.micronaut.security)
     testImplementation(mnMicrometer.micronaut.micrometer.core)
     // ListAppender, to assert how failing observers are logged

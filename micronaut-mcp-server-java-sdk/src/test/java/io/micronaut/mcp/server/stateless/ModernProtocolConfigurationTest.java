@@ -9,6 +9,7 @@ import io.micronaut.http.HttpResponse;
 import io.micronaut.http.HttpStatus;
 import io.micronaut.http.client.HttpClient;
 import io.micronaut.http.client.exceptions.HttpClientResponseException;
+import io.micronaut.json.JsonMapper;
 import io.micronaut.mcp.annotations.Tool;
 import io.micronaut.mcp.server.context.McpRequestContext;
 import io.micronaut.runtime.server.EmbeddedServer;
@@ -17,10 +18,13 @@ import io.modelcontextprotocol.spec.McpSchema;
 import jakarta.inject.Singleton;
 import org.junit.jupiter.api.Test;
 
+import java.io.IOException;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -56,6 +60,25 @@ class ModernProtocolConfigurationTest {
             Map<String, Object> answer = answer(ask(firstClient, Map.of()));
             assertTrue(ask(secondClient, answer).toString().contains("ACCEPT"));
             assertInvalidState(otherClient, answer);
+        }
+    }
+
+    @Test
+    void eachLineOfFormattedJsonIsPartOfTheEvent() throws IOException {
+        try (EmbeddedServer server = server(Map.of("micronaut.serde.jackson.pretty-print", true, AbstractModernProtocolTest.PROPERTY, true));
+             HttpClient client = client(server)) {
+            String body = client.toBlocking().retrieve(HttpRequest.POST("/mcp", Map.of("jsonrpc", "2.0", "id", 1, "method", "example/echo", "params",
+                    Map.of("text", "hi", "_meta", Map.of("io.modelcontextprotocol/protocolVersion", VERSION, "io.modelcontextprotocol/clientCapabilities", Map.of()))))
+                .accept("application/json", "text/event-stream")
+                .header("MCP-Protocol-Version", VERSION).header("Mcp-Method", "example/echo"));
+            List<List<String>> events = Stream.of(body.split("\n\n")).map(event -> event.lines().filter(line -> !line.startsWith(":")).toList())
+                .filter(lines -> !lines.isEmpty()).toList();
+            assertEquals(2, events.size(), body);
+            for (List<String> lines : events) {
+                assertTrue(lines.size() > 1 && lines.stream().allMatch(line -> line.startsWith("data: ")), body);
+                String json = lines.stream().map(line -> line.substring("data: ".length())).collect(Collectors.joining("\n"));
+                assertEquals("2.0", server.getApplicationContext().getBean(JsonMapper.class).readValue(json, Argument.mapOf(String.class, Object.class)).get("jsonrpc"));
+            }
         }
     }
 

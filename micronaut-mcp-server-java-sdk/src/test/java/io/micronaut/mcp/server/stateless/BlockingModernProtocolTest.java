@@ -34,5 +34,12 @@ class BlockingModernProtocolTest extends AbstractModernProtocolTest {
                 .callHandler((context, request) -> McpSchema.CallToolResult.builder().addTextContent((String) request.arguments().get("region")).build())
                 .build();
         }
+
+        @Singleton
+        @Bean
+        McpStatelessServerFeatures.SyncCompletionSpecification items() {
+            return new McpStatelessServerFeatures.SyncCompletionSpecification(new McpSchema.ResourceReference("test://items/{id}"),
+                (context, request) -> completionWithMetadata());
+        }
     }
 }

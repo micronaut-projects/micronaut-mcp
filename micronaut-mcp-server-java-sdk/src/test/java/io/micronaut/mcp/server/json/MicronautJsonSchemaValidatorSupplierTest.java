@@ -1,12 +1,19 @@
 package io.micronaut.mcp.server.json;
 
+import com.sun.net.httpserver.HttpServer;
 import io.modelcontextprotocol.json.McpJsonDefaults;
 import io.modelcontextprotocol.json.schema.JsonSchemaValidator;
 import org.junit.jupiter.api.Test;
 
+import java.io.IOException;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -34,7 +41,24 @@ class MicronautJsonSchemaValidatorSupplierTest {
     }
 
     @Test
-    void itDoesNotRetrieveOtherSchemas() {
-        assertFalse(validator.validate(Map.of("$ref", "http://localhost:1/schema.json"), Map.of("age", 3)).valid());
+    void itDoesNotRetrieveOtherSchemas() throws IOException {
+        AtomicInteger requests = new AtomicInteger();
+        HttpServer server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
+        server.createContext("/", exchange -> {
+            requests.incrementAndGet();
+            byte[] schema = "{\"type\": \"object\"}".getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().add("Content-Type", "application/json");
+            exchange.sendResponseHeaders(200, schema.length);
+            exchange.getResponseBody().write(schema);
+            exchange.close();
+        });
+        server.start();
+        try {
+            String url = "http://127.0.0.1:" + server.getAddress().getPort() + "/schema.json";
+            assertFalse(validator.validate(Map.of("$ref", url), Map.of("age", 3)).valid());
+            assertEquals(0, requests.get());
+        } finally {
+            server.stop(0);
+        }
     }
 }

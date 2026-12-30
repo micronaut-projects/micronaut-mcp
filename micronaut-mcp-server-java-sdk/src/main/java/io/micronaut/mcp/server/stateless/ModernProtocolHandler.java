@@ -70,6 +70,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -175,7 +176,7 @@ final class ModernProtocolHandler {
         McpServer.Builder builder = McpServer.builder()
             .serverInfo(mcpJsonMapper.convertValue(legacy.info(), McpSchema.Implementation.class))
             .supportedVersions(supportedVersions)
-            .jsonMapper(new ModernJsonMapper(mcpJsonMapper))
+            .jsonMapper(new ModernJsonMapper(mcpJsonMapper, legacy.capabilities().logging() != null))
             .feature(new PrimitivesFeature(handler, jsonMapper, mcpJsonMapper, legacy.capabilities(),
                 resourcesConfiguration.isSubscribe(), configuration.getCacheTtl(), legacy.tools()))
             .features(features)
@@ -204,7 +205,8 @@ final class ModernProtocolHandler {
     /**
      * Whether a message belongs to the stateless protocol: its metadata names a version other than the earlier ones, or
      * its {@code MCP-Protocol-Version} header names the stateless version. An {@code initialize} without a version in its
-     * metadata always belongs to the earlier versions.
+     * metadata always belongs to the earlier versions. A message whose header names an unsupported version and whose
+     * metadata names another one is taken too, to reject the mismatch.
      *
      * @param request The HTTP request
      * @param method The JSON-RPC method
@@ -215,7 +217,7 @@ final class ModernProtocolHandler {
         boolean statelessHeader = request.getHeaders().getAll(McpHttp.Headers.MCP_PROTOCOL_VERSION).contains(McpSchema.LATEST_PROTOCOL_VERSION);
         String version = protocolVersion(params);
         if (StringUtils.isNotEmpty(version)) {
-            return statelessHeader || !legacyVersions.contains(version);
+            return statelessHeader || !legacyVersions.contains(version) || request.getAttribute(UNSUPPORTED_VERSION_ATTRIBUTE).isPresent();
         }
         return statelessHeader && !io.modelcontextprotocol.spec.McpSchema.METHOD_INITIALIZE.equals(method);
     }
@@ -292,7 +294,7 @@ final class ModernProtocolHandler {
         McpTransportContext context = transportContext.get(McpHeaders.TRANSPORT_CONTEXT_KEY) == headers
             ? transportContext
             // The context of a replaced extractor
-            : transportContext.putAll(Map.of(McpHeaders.TRANSPORT_CONTEXT_KEY, headers));
+            : transportContext.putAll(requestValues(request, headers));
         JsonRpc.JSONRPCRequest modern = new JsonRpc.JSONRPCRequest(message.method(), message.id(),
             params != null && params.isObject() ? JsonTrees.toMap(params) : null);
         boolean listen = McpSchema.METHOD_SUBSCRIPTIONS_LISTEN.equals(message.method());
@@ -307,6 +309,13 @@ final class ModernProtocolHandler {
                     : HttpResponse.ok(legacy(((McpTransportResponse.Result) rsp).response()));
             })
             .contextWrite(c -> c.put(McpTransportContext.KEY, context).put(PrimitivesFeature.ModernCall.class, new PrimitivesFeature.ModernCall(request, message)));
+    }
+
+    private static Map<String, Object> requestValues(HttpRequest<?> request, McpHeaders headers) {
+        Map<String, Object> values = new HashMap<>();
+        values.put(McpHeaders.TRANSPORT_CONTEXT_KEY, headers);
+        request.getUserPrincipal().ifPresent(principal -> values.put(SignedRequestStateCodec.PRINCIPAL_KEY, principal));
+        return values;
     }
 
     /**
@@ -383,7 +392,10 @@ final class ModernProtocolHandler {
             default -> throw new IllegalStateException("A server sends no " + message.getClass().getSimpleName());
         };
         try {
-            return ("data: " + jsonMapper.writeValueAsString(body) + "\n\n").getBytes(StandardCharsets.UTF_8);
+            StringBuilder event = new StringBuilder();
+            // The JSON has several lines when the mapper formats it
+            jsonMapper.writeValueAsString(body).lines().forEach(line -> event.append("data: ").append(line).append('\n'));
+            return event.append('\n').toString().getBytes(StandardCharsets.UTF_8);
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }

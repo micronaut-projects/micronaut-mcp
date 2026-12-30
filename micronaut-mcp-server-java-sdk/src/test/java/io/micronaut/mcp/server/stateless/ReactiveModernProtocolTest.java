@@ -35,5 +35,12 @@ class ReactiveModernProtocolTest extends AbstractModernProtocolTest {
                 .callHandler((context, request) -> Mono.just(McpSchema.CallToolResult.builder().addTextContent((String) request.arguments().get("region")).build()))
                 .build();
         }
+
+        @Singleton
+        @Bean
+        McpStatelessServerFeatures.AsyncCompletionSpecification items() {
+            return new McpStatelessServerFeatures.AsyncCompletionSpecification(new McpSchema.ResourceReference("test://items/{id}"),
+                (context, request) -> Mono.just(completionWithMetadata()));
+        }
     }
 }

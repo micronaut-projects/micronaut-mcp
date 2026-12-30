@@ -48,7 +48,7 @@ Follow these rules in a method that asks for input:
 
 `elicit` and `sample` throw an `UnsupportedOperationException` if the client did not declare that it supports them.
 
-The server keeps nothing between the runs: the earlier answers travel with the client, in a state the server signs. The state is only accepted from the same user, for the same method, primitive and arguments, until `request-state-ttl` is over. The client can read it.
+The server keeps nothing between the runs: the earlier answers travel with the client, in a state the server signs. The state is only accepted from the same user, as authenticated by the same issuer and client, for the same method, primitive and arguments, until `request-state-ttl` is over. The client can read it.
 
 IMPORTANT: When the server has several instances, any of them may receive the answer, so configure the same `request-state-secret` for all, for example with the output of `openssl rand -base64 32`. By default each instance generates its own when it starts.
 

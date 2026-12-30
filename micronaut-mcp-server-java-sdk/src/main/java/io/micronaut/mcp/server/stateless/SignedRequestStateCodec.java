@@ -19,13 +19,12 @@ import io.micronaut.context.annotation.Context;
 import io.micronaut.context.annotation.Requires;
 import io.micronaut.context.exceptions.ConfigurationException;
 import io.micronaut.core.annotation.Internal;
+import io.micronaut.core.reflect.ClassUtils;
 import io.micronaut.core.util.StringUtils;
-import io.micronaut.http.HttpRequest;
-import io.micronaut.http.context.ServerRequestContext;
 import io.micronaut.json.JsonMapper;
 import io.micronaut.json.tree.JsonNode;
 import io.micronaut.mcp.conf.server.ModernProtocolConfiguration;
-import io.micronaut.mcp.server.context.MicronautMcpTransportContext;
+import io.micronaut.security.authentication.Authentication;
 import io.modelcontextprotocol.modern.server.McpRequestContext;
 import io.modelcontextprotocol.modern.server.RequestStateCodec;
 import org.jspecify.annotations.Nullable;
@@ -40,6 +39,7 @@ import java.security.Principal;
 import java.security.SecureRandom;
 import java.util.Base64;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 
@@ -56,6 +56,14 @@ import java.util.Objects;
 @Requires(missingBeans = RequestStateCodec.class)
 @Internal
 final class SignedRequestStateCodec implements RequestStateCodec {
+    /**
+     * The key of the authenticated user in the transport context, the name of the request attribute Micronaut Security
+     * stores it in.
+     */
+    static final String PRINCIPAL_KEY = "micronaut.AUTHENTICATION";
+    private static final boolean SECURITY_PRESENT = ClassUtils.isPresent("io.micronaut.security.authentication.Authentication", SignedRequestStateCodec.class.getClassLoader());
+    // With the name, what tells users apart. Other attributes, such as the expiry, change with each token of a user
+    private static final List<String> IDENTITY_ATTRIBUTES = List.of("iss", "sub", "azp", "client_id", "oauth2Provider");
     private static final String ALGORITHM = "HmacSHA256";
     private static final int MIN_KEY_LENGTH = 32;
     private static final String STATE = "s";
@@ -126,15 +134,21 @@ final class SignedRequestStateCodec implements RequestStateCodec {
      * What a state is valid for. A digest, so that the state does not show the client how the server names its user.
      */
     private static String binding(McpRequestContext ctx) {
-        Principal principal = ctx.transportContext() instanceof MicronautMcpTransportContext context
-            ? context.principal()
-            // The context of a replaced extractor
-            : ServerRequestContext.currentRequest().flatMap(HttpRequest::getUserPrincipal).orElse(null);
         Map<String, @Nullable Object> binding = new LinkedHashMap<>();
-        binding.put("user", principal != null ? principal.getName() : null);
+        binding.put("user", ctx.transportContext().get(PRINCIPAL_KEY) instanceof Principal principal ? identity(principal) : null);
         binding.put("method", ctx.method());
         binding.put("name", ctx.primitiveName());
         return JsonTrees.digest(binding);
+    }
+
+    // The name alone is only unique within an issuer
+    private static Map<String, @Nullable Object> identity(Principal principal) {
+        Map<String, @Nullable Object> identity = new LinkedHashMap<>();
+        identity.put("name", principal.getName());
+        if (SECURITY_PRESENT) {
+            SecurityIdentity.add(principal, identity);
+        }
+        return identity;
     }
 
     private byte[] hmac(String text) {
@@ -144,6 +158,23 @@ final class SignedRequestStateCodec implements RequestStateCodec {
             return mac.doFinal(text.getBytes(StandardCharsets.US_ASCII));
         } catch (GeneralSecurityException e) {
             throw new IllegalStateException(e);
+        }
+    }
+
+    /**
+     * Only loaded when Micronaut Security is present.
+     */
+    private static final class SecurityIdentity {
+        static void add(Principal principal, Map<String, @Nullable Object> identity) {
+            if (principal instanceof Authentication authentication) {
+                Map<String, Object> attributes = authentication.getAttributes();
+                for (String attribute : IDENTITY_ATTRIBUTES) {
+                    Object value = attributes.get(attribute);
+                    if (value != null) {
+                        identity.put("attribute." + attribute, value.toString());
+                    }
+                }
+            }
         }
     }
 }

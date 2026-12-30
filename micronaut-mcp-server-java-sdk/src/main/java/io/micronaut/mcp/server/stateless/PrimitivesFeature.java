@@ -98,7 +98,7 @@ final class PrimitivesFeature implements McpFeature {
         this.resourceSubscriptions = resourceSubscriptions;
         this.cacheTtlMillis = cacheTtl.toMillis();
         // The SDK checks the Mcp-Param headers of a call. The handler validates the arguments and the output
-        this.tools = ToolsFeature.ofAsync(new CalledTools(tools), new ModernJsonMapper(mcpJsonMapper),
+        this.tools = ToolsFeature.ofAsync(new CalledTools(tools), new ModernJsonMapper(mcpJsonMapper, false),
             (schema, content) -> JsonSchemaValidator.ValidationResponse.asValid(null), 0, McpSchema.CacheScope.PRIVATE);
         this.methods = methods(capabilities);
     }
@@ -166,8 +166,10 @@ final class PrimitivesFeature implements McpFeature {
     @Override
     public Mono<McpSchema.CompleteResult> complete(McpRequestContext ctx, McpSchema.CompleteRequest request) {
         return call(ctx).map(result -> {
-            CompleteResult.CompleteCompletion completion = ((CompleteResult) result).completion();
-            return McpSchema.CompleteResult.of(new McpSchema.CompleteResult.Completion(completion.values(), completion.total(), completion.hasMore()));
+            CompleteResult completed = (CompleteResult) result;
+            CompleteResult.CompleteCompletion completion = completed.completion();
+            return new McpSchema.CompleteResult(new McpSchema.CompleteResult.Completion(completion.values(), completion.total(), completion.hasMore()),
+                McpSchema.ResultType.COMPLETE, completed.meta());
         });
     }
 
