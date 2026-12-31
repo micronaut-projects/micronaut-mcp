@@ -8,6 +8,9 @@ For example, you can use a Java record to define your tool input:
 [.lang-python]
 For example, you can use a dataclass to define your tool input (the attribute docstrings become the property descriptions of the JSON schema):
 
+[.lang-typescript]
+For example, you can use a class to define your tool input:
+
 snippet::io.micronaut.mcp.docs.tools.jsonschema.FenEvaluationRequest[project-base="test-suite-docs", tags="imports,clazz"]
 
 [.lang-java.lang-kotlin.lang-groovy]
@@ -15,5 +18,8 @@ Then, just use the Java record as the method parameter:
 
 [.lang-python]
 Then, just use the dataclass as the method parameter:
+
+[.lang-typescript]
+Then, just use the class as the type of the method parameter:
 
 snippet::io.micronaut.mcp.docs.tools.jsonschema.Tools[project-base="test-suite-docs", tags="fakepackage,imports,clazz"]
