@@ -104,7 +104,7 @@ class McpControllerTest {
             }),
             McpSchema.ServerCapabilities.builder().build(),
             // handle is given whether the response may stream, so the policy is not used
-            null);
+            null, null);
         JsonNode body = JsonNode.createObjectNode(Map.of(
             "jsonrpc", JsonNode.createStringNode("2.0"),
             "id", JsonNode.createNumberNode(1),
@@ -261,7 +261,7 @@ class McpControllerTest {
             new MicronautMcpJsonMapperSupplier().get(),
             McpSchema.ServerCapabilities.builder().build(),
             // handle is given whether the response may stream, so the policy is not used
-            null);
+            null, null);
     }
 
     private record StubHandler(Function<McpSchema.JSONRPCRequest, Mono<McpSchema.JSONRPCResponse>> onRequest,

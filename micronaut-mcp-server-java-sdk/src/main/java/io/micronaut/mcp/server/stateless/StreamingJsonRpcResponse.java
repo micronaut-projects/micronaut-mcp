@@ -25,6 +25,7 @@ import io.micronaut.mcp.server.exceptions.JsonRrpcResponseUtils;
 import io.modelcontextprotocol.spec.McpError;
 import io.modelcontextprotocol.spec.McpSchema;
 import org.jspecify.annotations.Nullable;
+import org.reactivestreams.Publisher;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import reactor.core.publisher.MonoSink;
@@ -136,7 +137,16 @@ final class StreamingJsonRpcResponse implements McpNotificationEmitter {
     private HttpResponse<?> startStream() {
         queue = new ArrayBlockingQueue<>(BUFFER_SIZE);
         events = Sinks.many().unicast().onBackpressureBuffer(queue);
-        return HttpResponse.ok(events.asFlux().doOnNext(this::delivered).doOnCancel(this::disconnect))
+        return eventStream(events.asFlux().doOnNext(this::delivered).doOnCancel(this::disconnect));
+    }
+
+    /**
+     * @param events The events
+     * @return A response that sends them as they are published
+     */
+    @SuppressWarnings("java:S1452")
+    static HttpResponse<?> eventStream(Publisher<?> events) {
+        return HttpResponse.ok(events)
             .contentType(MediaType.TEXT_EVENT_STREAM_TYPE)
             // Each event must reach the client as it is sent: no cache, and no buffering by a reverse proxy such as nginx
             .header(HttpHeaders.CACHE_CONTROL, "no-cache, no-transform")

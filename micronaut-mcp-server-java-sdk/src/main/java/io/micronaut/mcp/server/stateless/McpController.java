@@ -28,6 +28,7 @@ import io.micronaut.mcp.server.context.McpNotificationEmitter;
 import io.micronaut.mcp.server.exceptions.JsonRrpcResponseUtils;
 import io.micronaut.mcp.server.json.MicronautMcpJsonMapper;
 import io.modelcontextprotocol.json.McpJsonMapper;
+import io.modelcontextprotocol.modern.JsonRpc;
 import io.modelcontextprotocol.server.McpStatelessServerHandler;
 import io.modelcontextprotocol.common.McpTransportContext;
 import io.modelcontextprotocol.server.McpTransportContextExtractor;
@@ -35,6 +36,7 @@ import io.modelcontextprotocol.spec.McpError;
 import io.modelcontextprotocol.spec.McpSchema;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
 import java.io.IOException;
@@ -44,6 +46,8 @@ import java.util.LinkedHashSet;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Supplier;
+import java.util.function.UnaryOperator;
 import java.util.stream.Collectors;
 
 /**
@@ -81,19 +85,33 @@ abstract sealed class McpController permits McpReactiveController, McpBlockingCo
     private final JsonMapper jsonMapper;
     private final boolean passJsonTrees;
     private final boolean logging;
+    private final @Nullable ModernProtocolHandler modernProtocolHandler;
 
     McpController(McpStatelessServerHandler mcpHandler,
                   McpTransportContextExtractor<HttpRequest<?>> contextExtractor,
                   JsonMapper jsonMapper,
                   McpJsonMapper mcpJsonMapper,
-                  McpSchema.ServerCapabilities capabilities) {
+                  McpSchema.ServerCapabilities capabilities,
+                  @Nullable ModernProtocolHandler modernProtocolHandler) {
         this.mcpHandler = mcpHandler;
         this.contextExtractor = contextExtractor;
         this.jsonMapper = jsonMapper;
         // The Micronaut MCP JSON mapper converts the parsed parameters directly; any other mapper gets them as a Map
         this.passJsonTrees = mcpJsonMapper instanceof MicronautMcpJsonMapper;
         this.logging = capabilities.logging() != null;
+        this.modernProtocolHandler = modernProtocolHandler;
     }
+
+    /**
+     * @return Whether requests are handled on a thread that may block
+     */
+    abstract boolean isBlocking();
+
+    /**
+     * @param messages A stream of messages that may block while it is produced
+     * @return The stream, produced where the requests are handled
+     */
+    abstract Flux<JsonRpc.JSONRPCMessage> onWorker(Flux<JsonRpc.JSONRPCMessage> messages);
 
     /**
      * @param request The request
@@ -109,6 +127,13 @@ abstract sealed class McpController permits McpReactiveController, McpBlockingCo
         } catch (InvalidRequestException e) {
             return Mono.just(HttpResponse.badRequest(invalidRequest(e.getMessage())));
         }
+        JsonNode params = body.get(KEY_PARAMS);
+        if (modernProtocolHandler != null) {
+            Mono<HttpResponse<?>> modern = handleModern(modernProtocolHandler, request, jsonRpcMessage, body.get(KEY_METHOD).getStringValue(), params, streaming);
+            if (modern != null) {
+                return modern;
+            }
+        }
         McpTransportContext transportContext = contextExtractor.extract(request);
         if (jsonRpcMessage instanceof McpSchema.JSONRPCRequest jsonrpcRequest) {
             if (logging && McpSchema.METHOD_LOGGING_SET_LEVEL.equals(jsonrpcRequest.method())) {
@@ -116,18 +141,61 @@ abstract sealed class McpController permits McpReactiveController, McpBlockingCo
                 return Mono.just(setLevel(jsonrpcRequest, body));
             }
             if (streaming) {
-                return Mono.create(sink -> {
-                    StreamingJsonRpcResponse response = new StreamingJsonRpcResponse(sink, jsonrpcRequest);
-                    request.setAttribute(McpNotificationEmitter.ATTRIBUTE, response);
-                    handleJsonRpcRequest(jsonrpcRequest, transportContext)
-                        // The Reactor context of the route, with the propagated context, reaches the primitive
-                        .contextWrite(sink.contextView())
-                        .subscribe(response::complete, response::fail, response::completeEmpty);
-                });
+                return stream(request, jsonrpcRequest, UnaryOperator.identity(), () -> handleJsonRpcRequest(jsonrpcRequest, transportContext));
             }
             return handleJsonRpcRequest(jsonrpcRequest, transportContext);
         }
         return handleJsonRpcNotification((McpSchema.JSONRPCNotification) jsonRpcMessage, transportContext);
+    }
+
+    /**
+     * @return The response to a message of the stateless protocol version, or to one that names an unsupported version, or
+     * {@code null} if the message belongs to the earlier versions
+     */
+    @SuppressWarnings("java:S3740")
+    private @Nullable Mono<HttpResponse<?>> handleModern(ModernProtocolHandler modernHandler,
+                                                         HttpRequest<?> request,
+                                                         McpSchema.JSONRPCMessage message,
+                                                         String method,
+                                                         @Nullable JsonNode params,
+                                                         boolean streaming) {
+        McpSchema.JSONRPCRequest jsonrpcRequest = message instanceof McpSchema.JSONRPCRequest r ? r : null;
+        String unsupportedVersion = ModernProtocolHandler.unsupportedVersion(request, params);
+        if (unsupportedVersion != null) {
+            return Mono.just(jsonrpcRequest != null ? modernHandler.unsupportedVersion(jsonrpcRequest, unsupportedVersion) : HttpResponse.badRequest());
+        }
+        if (!modernHandler.serves(request, method, params)) {
+            return null;
+        }
+        if (jsonrpcRequest == null) {
+            // The version has no notification that a server without connections could act on
+            return Mono.just(HttpResponse.accepted());
+        }
+        McpTransportContext transportContext = contextExtractor.extract(request);
+        Supplier<Mono<HttpResponse<?>>> modern = () -> Mono.defer(() ->
+                modernHandler.handle(request, jsonrpcRequest, params, transportContext, isBlocking(), this::onWorker))
+            .onErrorResume(throwable -> internalErrorResponse(throwable, jsonrpcRequest));
+        return streaming
+            ? stream(request, jsonrpcRequest, emitter -> ModernProtocolHandler.emitter(emitter, params), modern)
+            : modern.get();
+    }
+
+    /**
+     * Handles a request whose response becomes an event stream with its first notification.
+     */
+    @SuppressWarnings("java:S3740")
+    private static Mono<HttpResponse<?>> stream(HttpRequest<?> request,
+                                                McpSchema.JSONRPCRequest jsonrpcRequest,
+                                                UnaryOperator<McpNotificationEmitter> emitter,
+                                                Supplier<Mono<HttpResponse<?>>> handler) {
+        return Mono.create(sink -> {
+            StreamingJsonRpcResponse response = new StreamingJsonRpcResponse(sink, jsonrpcRequest);
+            request.setAttribute(McpNotificationEmitter.ATTRIBUTE, emitter.apply(response));
+            handler.get()
+                // The Reactor context of the route, with the propagated context, reaches the primitive
+                .contextWrite(sink.contextView())
+                .subscribe(response::complete, response::fail, response::completeEmpty);
+        });
     }
 
     /**

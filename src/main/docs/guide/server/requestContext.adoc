@@ -18,7 +18,7 @@ The parameter is not part of the tool's input schema or of the prompt's argument
 
 The STDIO server applies the level a client sets with `logging/setLevel`. The stateless HTTP server returns a JSON-RPC `Method not found` error for a valid `logging/setLevel` request because it cannot apply a threshold across requests.
 
-WARNING: Log messages are sent to the client, and usually reach the language model. They are not server logs: as the https://modelcontextprotocol.io/specification/2025-11-25/server/utilities/logging#security[specification] requires, do not put credentials, personal data, exception messages or internal details such as hosts, queries or file paths in them. Over HTTP, all levels are eligible for delivery, including `debug`.
+WARNING: Log messages are sent to the client, and usually reach the language model. They are not server logs: as the https://modelcontextprotocol.io/specification/2025-11-25/server/utilities/logging#security[specification] requires, do not put credentials, personal data, exception messages or internal details such as hosts, queries or file paths in them. Over HTTP, all levels are eligible for delivery to clients of the protocol versions before 2026-07-28, including `debug`; clients of that version choose the level with each request.
 
 === The response over HTTP
 
@@ -70,6 +70,6 @@ The supported MCP protocol revisions distinguish a transport disconnect from an 
 
 === Elicitation and sampling
 
-`elicit` and `sample` send requests to the client, which only the STDIO transport supports: over the stateless HTTP transport they throw `UnsupportedOperationException`.
+Over the STDIO transport, `elicit` and `sample` send a request to the client. Over the HTTP transport they work for clients of protocol version 2026-07-28, for which the method runs again with the answer, see <<statelessProtocol,Protocol Version 2026-07-28>>. For clients of the earlier versions, and for clients that do not support them, they throw `UnsupportedOperationException` over HTTP.
 
-They wait for the answer of the client. On a reactive STDIO server (`micronaut.mcp.server.reactive` set to `true`), a method without an executor runs on the thread that reads the messages of the client, which could then never read the answer, so `elicit` and `sample` fail there with an `IllegalStateException`. Annotate a method that calls them with `@ExecuteOn(TaskExecutors.BLOCKING)`.
+Over STDIO they wait for the answer of the client. On a reactive STDIO server (`micronaut.mcp.server.reactive` set to `true`), a method without an executor runs on the thread that reads the messages of the client, which could then never read the answer, so `elicit` and `sample` fail there with an `IllegalStateException`. Annotate a method that calls them with `@ExecuteOn(TaskExecutors.BLOCKING)`.

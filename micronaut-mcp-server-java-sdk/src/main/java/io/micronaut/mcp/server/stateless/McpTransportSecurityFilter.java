@@ -15,6 +15,7 @@
  */
 package io.micronaut.mcp.server.stateless;
 
+import io.micronaut.context.BeanProvider;
 import io.micronaut.context.annotation.Context;
 import io.micronaut.context.annotation.Requires;
 import io.micronaut.context.exceptions.ConfigurationException;
@@ -76,8 +77,11 @@ final class McpTransportSecurityFilter implements Ordered {
     private final boolean allowLoopbackOrigins;
     private final Set<String> allowedOrigins;
     private final List<String> protocolVersions;
+    private final boolean modernProtocol;
 
-    McpTransportSecurityFilter(TransportSecurityConfiguration configuration, McpStatelessServerTransport transport) {
+    McpTransportSecurityFilter(TransportSecurityConfiguration configuration,
+                               McpStatelessServerTransport transport,
+                               BeanProvider<ModernProtocolHandler> modernProtocolHandler) {
         this.allowLoopbackOrigins = configuration.isAllowLoopbackOrigins();
         this.allowedOrigins = configuration.getAllowedOrigins().stream()
             .map(McpTransportSecurityFilter::allowedOrigin)
@@ -85,7 +89,9 @@ final class McpTransportSecurityFilter implements Ordered {
         this.anyOrigin = allowedOrigins.contains(WILDCARD);
         // The versions the SDK transport supports: an SDK upgrade that drops a version starts rejecting clients that
         // send it, which TransportSecurityTest pins
-        this.protocolVersions = transport.protocolVersions();
+        List<String> versions = transport.protocolVersions();
+        this.modernProtocol = modernProtocolHandler.isPresent();
+        this.protocolVersions = modernProtocol ? ModernProtocolHandler.supportedVersions(versions) : versions;
     }
 
     @Override
@@ -142,6 +148,11 @@ final class McpTransportSecurityFilter implements Ordered {
             if (LOG.isDebugEnabled()) {
                 LOG.debug("Rejected request to {}: MCP-Protocol-Version '{}' is not supported (supported: {})",
                     request.getPath(), sanitize(protocolVersion), protocolVersions);
+            }
+            if (modernProtocol) {
+                // The controller rejects it: the client learns the supported versions from an error with the id of its request
+                request.setAttribute(ModernProtocolHandler.UNSUPPORTED_VERSION_ATTRIBUTE, protocolVersion);
+                return null;
             }
             return error(HttpStatus.BAD_REQUEST, "Unsupported protocol version: " + sanitize(protocolVersion) + ", supported versions: " + protocolVersions);
         }

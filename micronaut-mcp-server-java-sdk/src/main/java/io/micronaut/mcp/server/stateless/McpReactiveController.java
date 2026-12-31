@@ -27,10 +27,12 @@ import io.micronaut.json.tree.JsonNode;
 import io.micronaut.json.JsonMapper;
 import io.micronaut.mcp.conf.server.McpServerConfiguration;
 import io.modelcontextprotocol.json.McpJsonMapper;
+import io.modelcontextprotocol.modern.JsonRpc;
 import io.modelcontextprotocol.server.McpStatelessServerHandler;
 import io.modelcontextprotocol.server.McpTransportContextExtractor;
 import io.modelcontextprotocol.spec.McpSchema;
 import org.jspecify.annotations.Nullable;
+import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
 /**
@@ -47,8 +49,9 @@ final class McpReactiveController extends McpController {
                           JsonMapper jsonMapper,
                           McpJsonMapper mcpJsonMapper,
                           McpSchema.ServerCapabilities capabilities,
-                          McpStreamingPolicy streamingPolicy) {
-        super(mcpHandler, contextExtractor, jsonMapper, mcpJsonMapper, capabilities);
+                          McpStreamingPolicy streamingPolicy,
+                          @Nullable ModernProtocolHandler modernProtocolHandler) {
+        super(mcpHandler, contextExtractor, jsonMapper, mcpJsonMapper, capabilities, modernProtocolHandler);
         this.streamingPolicy = streamingPolicy;
     }
 
@@ -58,5 +61,15 @@ final class McpReactiveController extends McpController {
     Mono<HttpResponse<?>> handlePost(HttpRequest<?> request, @Body @Nullable McpRequestBody requestBody) {
         JsonNode body = requestBody != null ? requestBody.value() : null;
         return handle(request, body, streamingPolicy.mayStream(request, body));
+    }
+
+    @Override
+    boolean isBlocking() {
+        return false;
+    }
+
+    @Override
+    Flux<JsonRpc.JSONRPCMessage> onWorker(Flux<JsonRpc.JSONRPCMessage> messages) {
+        return messages;
     }
 }
