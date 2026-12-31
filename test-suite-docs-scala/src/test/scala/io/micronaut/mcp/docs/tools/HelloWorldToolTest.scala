@@ -7,7 +7,7 @@ import io.micronaut.http.client.annotation.Client
 import io.micronaut.mcp.docs.JsonRpcMessages.{EXPECTED_HELLO_WORLD_TOOL_ANNOTATIONS, TOOLS_LIST}
 import io.micronaut.test.extensions.junit5.annotation.MicronautTest
 import org.junit.jupiter.api.Test
-import org.junit.jupiter.api.Assertions.assertTrue
+import org.skyscreamer.jsonassert.{JSONAssert, JSONCompareMode}
 
 @Property(name = "micronaut.mcp.server.transport", value = "HTTP")
 @Property(name = "spec.name", value = "HelloWorldToolTest")
@@ -18,4 +18,4 @@ class HelloWorldToolTest:
   def toolAnnotations(@Client("/") httpClient: HttpClient): Unit =
     val client = httpClient.toBlocking()
     val json = client.retrieve(HttpRequest.POST("/mcp", TOOLS_LIST))
-    assertTrue(json.contains(EXPECTED_HELLO_WORLD_TOOL_ANNOTATIONS), json)
+    JSONAssert.assertEquals(EXPECTED_HELLO_WORLD_TOOL_ANNOTATIONS, json, JSONCompareMode.STRICT_ORDER)
