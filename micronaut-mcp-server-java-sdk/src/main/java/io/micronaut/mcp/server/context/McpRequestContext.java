@@ -52,9 +52,9 @@ public interface McpRequestContext {
 
     /**
      * The metadata the client sent with the request, in {@code params._meta}. It is client input: the server does not
-     * validate it.
+     * validate it. Nested objects and arrays are shared with the request and may be mutable.
      *
-     * @return The metadata, which cannot be modified, or an empty map if the client sent none
+     * @return A shallow, unmodifiable map of the metadata, or an empty map if the client sent none
      * @since 2.3.0
      */
     default Map<String, Object> meta() {

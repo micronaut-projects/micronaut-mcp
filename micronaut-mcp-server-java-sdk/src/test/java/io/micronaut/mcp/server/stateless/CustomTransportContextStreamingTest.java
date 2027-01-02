@@ -13,6 +13,7 @@ import io.micronaut.mcp.server.context.McpRequestContext;
 import io.micronaut.test.extensions.junit5.annotation.MicronautTest;
 import io.modelcontextprotocol.common.McpTransportContext;
 import io.modelcontextprotocol.server.McpTransportContextExtractor;
+import io.modelcontextprotocol.spec.HttpHeaders;
 import io.modelcontextprotocol.spec.McpSchema;
 import jakarta.inject.Inject;
 import jakarta.inject.Singleton;
@@ -38,14 +39,15 @@ class CustomTransportContextStreamingTest {
     HttpClient httpClient;
 
     @Test
-    void notificationsAreStreamedWithACustomTransportContext() {
+    void notificationsAreStreamedAndTheSessionIdIsAvailableWithACustomTransportContext() {
         HttpResponse<String> response = httpClient.toBlocking().exchange(HttpRequest.POST("/mcp", """
             {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "custom", "arguments": {}}}""")
             .contentType(MediaType.APPLICATION_JSON_TYPE)
+            .header(HttpHeaders.MCP_SESSION_ID, "custom-session")
             .header("Accept", "application/json, text/event-stream"), String.class);
         assertTrue(response.getContentType().map(MediaType.TEXT_EVENT_STREAM_TYPE::matches).orElse(false), response.body());
         assertTrue(response.body().contains("notifications/message") && response.body().contains("tenant acme"), response.body());
-        assertTrue(response.body().contains("\"text\":\"custom\""), response.body());
+        assertTrue(response.body().contains("\"text\":\"custom-session\""), response.body());
     }
 
     @Requires(property = "spec.name", value = "CustomTransportContextStreamingTest")
@@ -64,7 +66,7 @@ class CustomTransportContextStreamingTest {
         @Tool
         String custom(McpRequestContext context) {
             context.log(McpSchema.LoggingLevel.INFO, "tenant " + context.transportContext().get("tenant"));
-            return "custom";
+            return String.valueOf(context.sessionId());
         }
     }
 }

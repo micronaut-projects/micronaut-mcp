@@ -20,6 +20,7 @@ import io.micronaut.http.context.ServerRequestContext;
 import io.modelcontextprotocol.common.McpTransportContext;
 import io.modelcontextprotocol.server.McpAsyncServerExchange;
 import io.modelcontextprotocol.server.McpSyncServerExchange;
+import io.modelcontextprotocol.spec.HttpHeaders;
 import io.modelcontextprotocol.spec.McpSchema;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
@@ -50,6 +51,7 @@ public final class DefaultMcpRequestContext implements McpRequestContext {
     private final @Nullable Object progressToken;
     private final @Nullable Thread receivingThread;
     private final Map<String, Object> meta;
+    private final @Nullable String sessionId;
 
     private DefaultMcpRequestContext(McpTransportContext transportContext,
                                      @Nullable McpSyncServerExchange syncExchange,
@@ -57,7 +59,8 @@ public final class DefaultMcpRequestContext implements McpRequestContext {
                                      @Nullable McpNotificationEmitter emitter,
                                      @Nullable Object progressToken,
                                      @Nullable Thread receivingThread,
-                                     Map<String, Object> meta) {
+                                     Map<String, Object> meta,
+                                     @Nullable String sessionId) {
         this.transportContext = transportContext;
         this.syncExchange = syncExchange;
         this.asyncExchange = asyncExchange;
@@ -65,6 +68,7 @@ public final class DefaultMcpRequestContext implements McpRequestContext {
         this.progressToken = progressToken;
         this.receivingThread = receivingThread;
         this.meta = meta;
+        this.sessionId = sessionId;
     }
 
     /**
@@ -77,15 +81,22 @@ public final class DefaultMcpRequestContext implements McpRequestContext {
         Object progressToken = progressToken(request);
         Map<String, Object> meta = meta(request);
         if (context instanceof McpSyncServerExchange exchange) {
-            return new DefaultMcpRequestContext(exchange.transportContext(), exchange, null, null, progressToken, null, meta);
+            return new DefaultMcpRequestContext(exchange.transportContext(), exchange, null, null, progressToken, null, meta, null);
         }
         if (context instanceof McpAsyncServerExchange exchange) {
             return new DefaultMcpRequestContext(exchange.transportContext(), null, exchange, null, progressToken,
-                onReceivingThread ? Thread.currentThread() : null, meta);
+                onReceivingThread ? Thread.currentThread() : null, meta, null);
         }
         McpTransportContext transportContext = context instanceof McpTransportContext c ? c : McpTransportContext.EMPTY;
-        McpNotificationEmitter emitter = transportContext instanceof HttpRequestMcpTransportContext http ? http.emitter() : currentEmitter();
-        return new DefaultMcpRequestContext(transportContext, null, null, emitter, progressToken, null, meta);
+        if (transportContext instanceof HttpRequestMcpTransportContext http) {
+            return new DefaultMcpRequestContext(http, null, null, http.emitter(), progressToken, null, meta, http.sessionId());
+        }
+        var httpRequest = ServerRequestContext.currentRequest();
+        McpNotificationEmitter emitter = httpRequest
+            .flatMap(r -> r.getAttribute(McpNotificationEmitter.ATTRIBUTE, McpNotificationEmitter.class))
+            .orElse(null);
+        String sessionId = httpRequest.map(r -> r.getHeaders().get(HttpHeaders.MCP_SESSION_ID)).orElse(null);
+        return new DefaultMcpRequestContext(transportContext, null, null, emitter, progressToken, null, meta, sessionId);
     }
 
     /**
@@ -110,16 +121,6 @@ public final class DefaultMcpRequestContext implements McpRequestContext {
         return meta == null ? Map.of() : Collections.unmodifiableMap(new LinkedHashMap<>(meta));
     }
 
-    /**
-     * @return The emitter of the HTTP request in scope, for a transport context that does not carry the request, such as
-     * one from a replaced {@link io.modelcontextprotocol.server.McpTransportContextExtractor}
-     */
-    private static @Nullable McpNotificationEmitter currentEmitter() {
-        return ServerRequestContext.currentRequest()
-            .flatMap(request -> request.getAttribute(McpNotificationEmitter.ATTRIBUTE, McpNotificationEmitter.class))
-            .orElse(null);
-    }
-
     @Override
     public McpTransportContext transportContext() {
         return transportContext;
@@ -128,6 +129,11 @@ public final class DefaultMcpRequestContext implements McpRequestContext {
     @Override
     public Map<String, Object> meta() {
         return meta;
+    }
+
+    @Override
+    public @Nullable String sessionId() {
+        return sessionId;
     }
 
     @Override
