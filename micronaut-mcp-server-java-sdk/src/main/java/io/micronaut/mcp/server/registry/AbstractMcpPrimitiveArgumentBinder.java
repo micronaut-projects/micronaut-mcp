@@ -26,6 +26,7 @@ import io.micronaut.core.convert.exceptions.ConversionErrorException;
 import io.micronaut.core.type.Argument;
 import io.micronaut.core.util.StringUtils;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -60,7 +61,7 @@ abstract class AbstractMcpPrimitiveArgumentBinder<T> {
             return EMPTY;
         }
         try {
-            T result = conversionService.convertRequired(obj, context.getArgument());
+            T result = convertRequired(obj, context.getArgument());
             return () -> Optional.of(result);
         } catch (ConversionErrorException e) {
              return new ArgumentBinder.BindingResult<>() {
@@ -85,6 +86,20 @@ abstract class AbstractMcpPrimitiveArgumentBinder<T> {
                 }
             };
         }
+    }
+
+    private <V> V convertRequired(Object value, Argument<V> argument) {
+        if (value instanceof Iterable<?> values && Iterable.class.isAssignableFrom(argument.getType())) {
+            Argument<?> elementType = argument.getFirstTypeVariable().orElse(null);
+            if (elementType != null) {
+                List<Object> converted = new ArrayList<>();
+                for (Object element : values) {
+                    converted.add(convertRequired(element, elementType));
+                }
+                return conversionService.convertRequired(converted, argument.getType());
+            }
+        }
+        return conversionService.convertRequired(value, argument);
     }
 
     @NonNull
